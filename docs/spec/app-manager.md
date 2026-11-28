@@ -1,0 +1,358 @@
+# App Manager and app store
+
+The watch keeps up to three separately built programs next to the launcher menu. The launcher's **Apps** entry (the App Manager) installs them over Wi-Fi from an app store, updates and reinstalls them, and deletes them. The store keeps every version ever published in a git repository on the LAN (`appstore/server.py`); the public store is a signed static copy of it on Cloudflare Pages ([Public store](#public-store-cloudflare-pages)).
+
+```
+ build machine (Mac)                    store (Ubuntu, LAN)                    StopWatch
++---------------------+   HTTP PUT    +------------------------+   HTTP GET   +-----------------------+
+| pio run             | ------------> | appstore/server.py     | <----------- | menu (ota_0): Apps    |
+| appstore/publish.py |  admin token  | git repo: one commit   |  read token  | ota_1 4 MiB           |
++---------------------+               | and tag per version    |              | ota_2 2 MiB           |
+                                      +------------------------+              | ota_3 2 MiB           |
+                                                                              +-----------------------+
+```
+
+## Slots
+
+| Slot | Partition | Offset | Size | Takes |
+|---|---|---|---|---|
+| (menu) | `ota_0` | `0x20000` | 5 MiB | the launcher menu |
+| 1 | `ota_1` | `0x520000` | 4 MiB | any app up to 4 MiB |
+| 2 | `ota_2` | `0x920000` | 2 MiB | apps up to 2 MiB |
+| 3 | `ota_3` | `0xb20000` | 2 MiB | apps up to 2 MiB |
+
+The full table is [`menu/partitions.csv`](../../menu/partitions.csv): `nvs` at `0x9000`, `otadata` at `0xd000`, `phy_init` at `0xf000`, the four app partitions above, `storage` (FAT, 2.8 MiB) at `0xd20000` and `coredump` at `0xff0000`. An ESP32 app image runs from any OTA partition, so the slot is chosen when the app is installed, not when it is built.
+
+When no slot is chosen, the App Manager installs into:
+
+1. the slot that already holds the same app (an update replaces it), else
+2. the smallest empty slot that fits the image, else
+3. a slot the user picks from the ones that fit (the app in it is replaced after a confirmation).
+
+The record of what is in a slot is kept in NVS, namespace `appslots`, key = partition label (`ota_1` ...), as JSON: `id`, `name`, `version`, `icon`, `url`, `sha256`, `size` and `entries`. A slot written over USB has no record; it is listed as `App N`, or by the image's project name when that is not the Arduino core's `arduino-lib-builder`. When the app list is loaded and such a slot's image (its appended SHA-256) matches a version on the store, the record is filled in from the store.
+
+## Launcher
+
+| Entry | What it does |
+|---|---|
+| one per launch entry of each installed app | Opening it writes the entry's mode to NVS (namespace `launch`, key `mode`, u8), checks the image, sets the slot as the boot partition and restarts. |
+| `Apps` | The App Manager |
+
+An app has one launch entry (its name, mode 0) unless it was published with `--entry`; it can have up to four. For example, an app published with `--entry Avatar=0:avatar --entry "Mac Pad=1:mac_pad"` gets two: `Avatar` (mode 0) and `Mac Pad` (mode 1). The menu creates four entry slots per app slot at boot and hides the unused ones and those of empty slots.
+
+Entry icons are built in: `avatar` (the eyes), `mac_pad`, and a tile with a down arrow for anything else.
+
+## App Manager screens
+
+| Screen | Contents |
+|---|---|
+| Home | `App slots`: one line per slot (`1. Avatar 0.3.0`, `2. Empty (2.0 MB)`). `Store`: `Browse apps`, `Reload list` |
+| Slot | `Open <entry>` for each launch entry, `Update to <latest>` (when the store has a newer version), `Reinstall <version>`, `Other versions`, `Delete`; an empty slot shows `Install an app` |
+| Store | one line per app with its latest version |
+| App | its versions (newest first, at most 10) with size; `(in N)` marks the version installed in slot N |
+| Installing | `Connecting`, `Writing ota_1`, then a progress bar and `KB` count; going back does nothing until it ends |
+
+Holding both keys (yellow and blue) goes back one screen, and leaves the App Manager from Home, as in the other menu apps. Going back while the app list loads leaves it loading in the background; opening a store page again waits for it. The app list is loaded once per boot (and again with `Reload list`), so `Update to` shows only after a store page or `Reload list` has loaded it. Store and Wi-Fi errors are shown on screen; tapping goes back.
+
+The App Manager needs Wi-Fi. If Wi-Fi is off or not connected it offers `Turn on Wi-Fi` (the same setting as Settings > Wi-Fi) and `Try again`.
+
+### Which store
+
+The store URL set on the watch wins: the launcher's Wi-Fi setup page, **Advanced > Custom OTA URL** (NVS `wifi` / `ota_url`). For a LAN store with a read token, append it: `http://192.168.1.20:8770?token=<APPSTORE_TOKEN>`. Without a URL there, the store built in from `.env` (`APPSTORE_URL`, `APPSTORE_TOKEN`) is used. A URL without a scheme gets `https://`.
+
+| | Internet store | LAN store (an IPv4 address in 10/8, 172.16/12, 192.168/16, 127/8, 169.254/16) |
+|---|---|---|
+| Transport | HTTPS only (the full certificate bundle) | HTTP or HTTPS |
+| `catalog.json` | must be signed (`catalog.sig`) by a key in `appstore/store_keys.pem` | checked if `catalog.sig` exists; may be unsigned |
+| Older `server.py` without `/catalog.json` | — | `/api/apps?limit=10` |
+| `X-Token` | sent only to the store's own host, never to a host a redirect points at | |
+
+Redirects (301, 302, 303, 307, 308) are followed up to five times; an https URL may not redirect to plain http.
+
+### Loading the app list
+
+1. `GET <store>/catalog.json` (at most 64 KB). A `format` higher than 1 is refused (`The store's catalog is newer than this menu`).
+2. `GET <store>/catalog.sig`: an ECDSA P-256 / SHA-256 signature (DER) of the exact bytes of `catalog.json`. It must verify with one of the public keys built into the menu. Errors: `The store's catalog is not signed`, `The catalog's signature does not match this menu's store key`, `This menu was built without the store's key`.
+3. The catalog's SHA-256 values then vouch for the images: a signed catalog makes the host (and anyone between it and the watch) unable to swap an image unnoticed.
+
+### Install
+
+1. `GET <store><url>` (with `X-Token` for the store's own host). The answer must be HTTP 200; with a `Content-Length`, it must equal the size in the catalog (an answer without one, chunked, is accepted, and the byte count and SHA-256 below decide). Nothing in the slot changes before this point.
+2. The slot's record is erased, then the image is written with `esp_ota_begin(OTA_WITH_SEQUENTIAL_WRITES)` / `esp_ota_write` in 4 KB pieces while a SHA-256 of the data is computed.
+3. If the download stops, the SHA-256 differs from the catalog, or `esp_ota_end` finds the image invalid, the first 4 KB of the slot are erased (the slot becomes empty) and the error is shown, ending in `The slot is now empty.`
+4. Otherwise the record is saved. The boot partition is not changed: the menu stays the program that starts.
+
+The serial log has `downloading <id> <version> (<KB> KB) into ota_N`, the pace at 256 KB and then every MB, and `installed … (<ms> ms, <KB/s> KB/s)`. Every failed install or app list load is logged as `install failed: …` or `app list failed: …`.
+
+`Delete` erases the first 4 KB of the slot (the image header) and the record. The store is not touched.
+
+## Store server (`appstore/server.py`)
+
+Python 3.10 or later and git, no other packages. It can run on any machine in the watch's LAN; it was written for an Ubuntu server.
+
+### Settings
+
+Read from the environment, or from a `KEY=VALUE` file given with `--env-file` (default: the repository's `.env`).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `APPSTORE_DIR` | `~/m5-apps` | The store (a git repository, created on first start). The Ubuntu setup below sets it to `~/m5-appstore/apps`. |
+| `APPSTORE_HOST` | `0.0.0.0` | Address to listen on |
+| `APPSTORE_PORT` | `8770` | Port |
+| `APPSTORE_TOKEN` | | Needed for every read (`X-Token`). Without it anyone in the network can download images; images built from `.env` contain the Wi-Fi password and tokens compiled into them (public builds do not). |
+| `APPSTORE_ADMIN_TOKEN` | | Needed to publish, delete and restore over HTTP. Without it those requests are refused. It also works for reads. |
+| `APPSTORE_SIGNING_KEY` | | Path of the ECDSA P-256 private key (`server.py keygen`). With it the server answers `/catalog.sig`, and `export` writes `catalog.sig`. |
+
+### Running it on Ubuntu
+
+Everything goes into one project folder, `~/m5-appstore`: the code, the settings, the store and the systemd unit. Nothing else is written to the home directory, and removing the folder (after `systemctl --user disable --now m5-appstore`) removes the store.
+
+```
+~/m5-appstore/
+  appstore/            a copy of this repository's appstore/ (server.py, esp_image.py, publish.py)
+  apps/                the store (APPSTORE_DIR, a git repository)
+  .env                 APPSTORE_TOKEN, APPSTORE_ADMIN_TOKEN, APPSTORE_DIR (mode 600)
+  m5-appstore.service  the systemd user unit
+```
+
+From the build machine:
+
+```sh
+ssh <server> mkdir -p m5-appstore
+tar --exclude=__pycache__ -cf - appstore | ssh <server> tar -xf - -C m5-appstore
+```
+
+On the server:
+
+```sh
+cd ~/m5-appstore
+umask 077
+cat > .env <<EOF
+APPSTORE_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
+APPSTORE_ADMIN_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
+APPSTORE_DIR=$HOME/m5-appstore/apps
+EOF
+python3 appstore/server.py serve      # reads ../.env next to appstore/, i.e. ~/m5-appstore/.env
+```
+
+As a systemd user service, with the unit kept in the folder (`~/m5-appstore/m5-appstore.service`):
+
+```ini
+[Unit]
+Description=StopWatch app store
+
+[Service]
+ExecStart=/usr/bin/python3 %h/m5-appstore/appstore/server.py --env-file %h/m5-appstore/.env serve
+WorkingDirectory=%h/m5-appstore
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user enable --now ~/m5-appstore/m5-appstore.service   # links it into ~/.config/systemd/user
+loginctl enable-linger "$USER"   # keep it running without a login session
+```
+
+Copy `APPSTORE_TOKEN` and `APPSTORE_ADMIN_TOKEN` into the build machine's `.env` together with `APPSTORE_URL=http://<server's LAN address>:8770`. Use the address, not a host name: the watch has no mDNS or tailnet name resolution. To update the code later, copy `appstore/` again and `systemctl --user restart m5-appstore`.
+
+If the firewall is on: `sudo ufw allow from 192.168.0.0/16 to any port 8770 proto tcp` (adjust to the LAN).
+
+### Store layout and history
+
+```
+~/m5-appstore/apps/        (APPSTORE_DIR)
+  README.md
+  <id>/app.json             {"name": "Avatar", "icon": "avatar", "entries": [{"name", "mode", "icon"}]}
+  <id>/<version>.bin
+  <id>/<version>.json       {"version", "seq", "size", "sha256", "digest", "project", "built", "idf", "source", "notes", "published"}
+```
+
+| Change | git |
+|---|---|
+| publish | commit `Publish <id> <version>` (the notes, if any, in the body) and tag `<id>/<version>` |
+| delete | commit `Delete <id> <version>`; the tag stays |
+| restore | commit `Restore <id> <version>` (files checked out from the tag) |
+
+A version string can be published only once, also after it was deleted; a deleted version is brought back with `restore`. `seq` orders the versions of an app: the newest publish has the highest number, and the catalog's `latest` is the highest `seq` that is in the store.
+
+`sha256` is of the whole file (the watch checks it while downloading). `digest` is the SHA-256 that ESP-IDF appends to the image, which `esp_partition_get_sha256()` returns for an installed app. `source` is the commit of the source repository the image was built from (`-dirty` when it had uncommitted changes).
+
+### Commands
+
+```sh
+python3 server.py serve
+python3 server.py list            # apps and versions
+python3 server.py list --all      # also deleted versions
+python3 server.py log             # git log of the store
+python3 server.py delete <id> <version>
+python3 server.py restore <id> <version>
+python3 server.py export <dir>     # the static store for Cloudflare Pages
+python3 server.py keygen <key.pem> # a signing key; prints the public key
+```
+
+`--store DIR` and `--env-file FILE` go before the command. The store is an ordinary git repository, so `git -C ~/m5-appstore/apps log`, `git show <id>/<version>:<id>/<version>.bin > old.bin` and so on also work. Images are a few MB each; a store with a few hundred versions is around a GB.
+
+### HTTP API
+
+| Method | Path | Token | Answer |
+|---|---|---|---|
+| `GET` | `/` | none | `m5 appstore ok` |
+| `GET` | `/catalog.json` | read | `{"format": 1, "generated", "apps": [...]}`: the catalog the watch reads, 10 versions per app, the same bytes until the store changes |
+| `GET` | `/catalog.sig` | read | its signature (`404` without `APPSTORE_SIGNING_KEY`) |
+| `GET` | `/api/apps?limit=N` | read | `{"apps": [{"id", "name", "icon", "entries", "latest", "versions": [{..., "url"}]}]}`, newest version first, at most `N` per app (all without `limit`). The watch asks for 10. |
+| `GET` | `/apps/<id>/<version>.bin` | read | the image |
+| `PUT` | `/api/apps/<id>/<version>?name=&icon=&entries=&notes=&source=` | admin | body: the image. `201` with the version's record |
+| `DELETE` | `/api/apps/<id>/<version>` | admin | `{"ok": true}` |
+| `POST` | `/api/apps/<id>/<version>/restore` | admin | the version's record |
+
+Errors are `{"error": "..."}` with `400` (bad id, version, name or image), `401` (token), `403` (no admin token configured), `404`, `409` (version already published or present) or `413` (body over 4 MiB).
+
+| Field | Rule |
+|---|---|
+| `id` | 1-32 characters of `a-z 0-9 _ -`, starting with a letter or digit |
+| `version` | 1-40 characters of `A-Z a-z 0-9 . _ + -` |
+| `name` | 1-32 printable ASCII characters (the launcher font has no other characters); defaults to the id |
+| `icon` | up to 16 characters of `a-z 0-9 _ -`; `avatar` and `mac_pad` select built-in icons, anything else the generic icon |
+| `entries` | JSON list of at most 4 `{"name", "mode" (0-255), "icon"}`; replaces the stored list when given |
+| image | an ESP32-S3 app image (magic `0xE9`, chip id 9) with a valid appended SHA-256, at most 4 MiB |
+
+## Publishing (`appstore/publish.py`)
+
+```sh
+pio run -d <app>
+python3 appstore/publish.py <app>/.pio/build/<env>/firmware.bin --id hello --name Hello
+python3 appstore/publish.py <image> --id hello --store ~/m5-appstore/apps   # into a store folder, no server
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--id` | (required) | app id on the store |
+| `--name` | the stored name, or the id for a new app | launcher name |
+| `--icon` | stored icon | `avatar`, `mac_pad` or empty |
+| `--entry NAME=MODE[:ICON]` | stored entries; one entry (name, mode 0) for a new app | a launcher entry; repeat for each. Replaces the stored list. |
+| `--version` | `git describe --tags --always --dirty` of the repository that contains the image | A dirty build gets `.<YYYYMMDDHHMMSS>` appended, because a version is published only once. Tag the source repository (`git tag v1.0.0`) for readable versions. |
+| `--notes` | | stored with the version and in the commit message |
+| `--store DIR` | | commit the version straight into this store folder instead of uploading it (no server needed) |
+| `--server`, `--token` | `APPSTORE_URL`, `APPSTORE_ADMIN_TOKEN` from `.env` | for uploading to a running `server.py` |
+| `--dry-run` | | check the image and print what would be sent |
+
+It refuses images that are not ESP32-S3 app images, have a broken SHA-256 or are larger than 4 MiB, and says whether the image fits every slot or only `ota_1`.
+
+## Public store (Cloudflare Pages)
+
+The public store is a static folder on Cloudflare Pages (`<project>.pages.dev`): free, no own domain needed, HTTPS, no redirects, static requests and bandwidth not limited on the Free plan, files up to 25 MiB. It is written from a store folder (the git repository above), which stays the one place where versions are published, deleted and restored. The folder can live on the build machine (`publish.py --store`) or behind a LAN `server.py`.
+
+```
+<dir>/
+  catalog.json             the same as GET /catalog.json
+  catalog.sig              its signature (with a signing key)
+  apps/<id>/<version>.bin  the images in the catalog (10 newest per app)
+  _headers                 catalog no-cache, images immutable
+  index.html               a list of the apps for people
+```
+
+### Signing key (once)
+
+```sh
+python3 appstore/server.py keygen ~/.config/m5-appstore/signing.pem > appstore/store_keys.pem
+```
+
+The private key never goes into the repository; set `APPSTORE_SIGNING_KEY` to its path where `export` runs. `appstore/store_keys.pem` (public) is committed and built into the menu. To change keys later, add the new public key to the file next to the old one, ship a menu with both, and only then sign with the new key: the menu cannot update itself over the air.
+
+### Publishing
+
+```sh
+python3 appstore/publish.py <image> --id hello --store ~/m5-appstore/apps
+python3 appstore/server.py --store ~/m5-appstore/apps export ~/m5-appstore/site   # needs the signing key
+npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
+```
+
+`export` refuses a folder it did not write. Wrangler needs a Cloudflare account (`npx wrangler login`, or `CLOUDFLARE_API_TOKEN` with the Pages Edit permission); a deploy replaces the whole site and uploads only files that changed.
+
+### Public builds and M5Burner
+
+```sh
+python3 tools/public_build.py --store-url https://<project>.pages.dev
+```
+
+builds the menu from an empty settings file (no store token or LAN address; the public store URL and `appstore/store_keys.pem` built in), searches the image for every value of `.env`, and writes to `dist/`:
+
+| File | Goes to |
+|---|---|
+| `stopwatch-menu-<version>.bin` | M5Burner (web: https://burner.m5stack.com, device StopWatch). One file written at `0x0`: bootloader, partition table and menu (`firmware.factory.bin`), ending before `ota_1`. |
+
+M5Burner's browser flashing (Chrome or Edge) writes the file at `0x0` and offers **Erase whole flash before burning**: keep it on for the first install. For a later menu update turn it off: the apps in the slots stay, but the file covers NVS (`0x9000`) with `0xFF`, so the Wi-Fi settings, the slot records and any settings the apps keep in NVS are erased. After Wi-Fi is set again, the App Manager matches the slots to the store and their records come back. Each version uploaded to M5Burner is reviewed by M5Stack before it is public.
+
+A new user then: writes the menu with M5Burner, sets Wi-Fi in the launcher's setup page, and installs apps from **Apps**.
+
+## Writing an app for a slot
+
+An app is any ESP-IDF or Arduino-ESP32 program for the StopWatch. Three things matter:
+
+- **Going back to the menu.** The app must offer a way back; otherwise the watch keeps starting it until the menu is flashed over USB.
+
+  ```cpp
+  #include <stdio.h>
+  #include <esp_ota_ops.h>
+  #include <esp_system.h>
+
+  // Restarts into the menu. Returns only when that is not possible, with the reason to show.
+  const char* returnToMenu() {
+      const esp_partition_t* menu =
+          esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
+      if (menu == nullptr) return "No menu in ota_0";
+      esp_err_t err = esp_ota_set_boot_partition(menu);  // verifies the image in ota_0
+      if (err != ESP_OK) {
+          printf("menu: ota_0 not bootable: %s\n", esp_err_to_name(err));
+          return "The menu is broken: flash it again over USB";
+      }
+      esp_restart();
+  }
+  ```
+
+  `esp_ota_set_boot_partition` refuses a broken menu image, for example after a USB flash that was cut off. The boot partition then stays the app's own slot, so restarting would only start the app again: show the reason on the screen and stay in the app.
+- **Modes (optional).** An app with several launch entries reads NVS namespace `launch`, key `mode` (u8) at boot; a missing key means mode 0.
+- **Do not upload it with `pio run -t upload`.** That writes the bootloader, the partition table and the app at the first app partition, which is `ota_0`: the menu is overwritten. Publish it and install it from the watch, or write it to a slot's offset with esptool.
+- **Use the same partition table** (`board_build.partitions` = a copy of `menu/partitions.csv`). Programs read the table from flash at run time, so a different table in the build does not break the slot, but code that looks up partitions by name (FAT `storage`, NVS) expects these ones. The `storage` FAT partition is shared by every program.
+
+Sizes measured with the same platform (pioarduino 55.03.312, Arduino, M5Unified, ArduinoJson):
+
+| Contents | Image |
+|---|---|
+| display, IMU, JSON | 0.64 MiB |
+| + Wi-Fi and HTTP | 1.24 MiB |
+| + BLE | 1.46 MiB |
+| + one Japanese font size (M5GFX `lgfxJapanGothic_24`) | 1.73 MiB |
+| a voice chat app with a 1.9 MiB Japanese font (Noto Sans JP) | 3.68 MiB |
+
+PlatformIO's size check uses the first app partition (5 MiB), so it does not warn about the 2 MiB slots; `publish.py` says which slots an image fits.
+
+## Moving an existing watch to this layout
+
+The partition table changes, so this is done once over USB. NVS (Wi-Fi settings, BLE bonds) keeps its place and is kept; the `storage` FAT partition moves and is formatted again (badge images are lost).
+
+```sh
+# optional: back up the whole flash first
+uvx esptool --chip esp32s3 --port <PORT> read-flash 0 0x1000000 backup.bin
+# erase the slots and storage (0x520000 to 0xff0000)
+uvx esptool --chip esp32s3 --port <PORT> erase-region 0x520000 0xad0000
+# bootloader, partition table, otadata (boot = ota_0) and the menu
+pio run -d menu -t upload --upload-port <PORT>
+```
+
+Then install apps from **Apps**, or write one to `ota_1` directly:
+
+```sh
+uvx esptool --chip esp32s3 --port <PORT> write-flash 0x520000 <app>/.pio/build/<env>/firmware.bin
+```
+
+An app written this way is listed as one entry, `App 1` (mode 0), until the app list is loaded and its image matches a published version; then it gets its published name and entries.
+
+## Limits
+
+- HTTPS with the full certificate bundle and the signature check add about 76 KB to the menu (ota_0 88.8 % used). The bundle is not checked for expiry dates (no clock needed); the catalog signature covers integrity.
+- The catalog the watch reads may be up to 64 KB of JSON (about 150 versions at 10 per app).
+- Names are ASCII. Apps have no icons of their own yet; entries use the built-in icons (`avatar`, `mac_pad`) or the generic one.
+- One download at a time.

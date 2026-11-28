@@ -1,0 +1,56 @@
+## Changes in this repository
+
+This folder is the upstream [M5StopWatch-UserDemo](https://github.com/m5stack/M5StopWatch-UserDemo) (MIT, see `LICENSE`) with these changes. The upstream README follows below.
+
+- Removed `.github/` (upstream's own workflows).
+- Changed `partitions.csv`: `ota_0` 5 MiB (this menu), app slots `ota_1` 4 MiB, `ota_2` and `ota_3` 2 MiB, `storage` 2.8 MiB at `0xd20000` (see `../docs/spec/app-manager.md`).
+- Added the App Manager (`main/apps/app_manager/`, launcher entry `Apps`) and the slot code `main/apps/common/app_slots/`: installs, updates, reinstalls and deletes apps in the slots from the app store (`../appstore/`). See `../docs/spec/app-manager.md`.
+- Added launcher entries for the apps in the slots (`main/apps/app_slot/`), installed in `main/main.cpp`: up to four per slot, one per launch entry of the app. Opening one writes the mode to NVS (namespace `launch`, key `mode`) and boots the slot. `main/apps/app_launcher/app_launcher.cpp` leaves out entries without a name (empty slots, unused entries).
+- Added `scripts/env_config.py`, a PlatformIO pre-script that writes `main/apps/common/app_slots/appstore_config.h` from `APPSTORE_URL` and `APPSTORE_TOKEN` in the repository's `.env` and the store's public keys (`../appstore/store_keys.pem`).
+- The App Manager reads the public store over HTTPS (`CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS`, full certificate bundle; with the catalog signature check about 76 KB) and checks the catalog's ECDSA signature. The store URL can be changed on the watch in the Wi-Fi setup page (Advanced > Custom OTA URL, NVS `wifi` / `ota_url`).
+- Added `tools/make_app_icons.py`, which generates the PNG icons `main/assets/images/icon_app_manager.c` and `icon_app_slot.c`.
+- Added `tools/make_icon.py`, which generates the built-in entry icons `main/assets/images/icon_avatar.c` and `icon_mac_pad.c` (declared in `main/assets/assets.h`), shown for launch entries with icon `avatar` and `mac_pad`.
+- `tools/make_icon.py` stores its icons as PNG through `tools/png_icon.py` (a few KB each instead of 80 KB of RGB565, same pixels on screen).
+- The clock is set by SNTP (`pool.ntp.org`) once Wi-Fi is connected, and copied to the RTC (`main/hal/hal_network.cpp`).
+- The default time zone is `JST-9` instead of `GMT0` (`main/hal/hal_rtc.cpp`), since the clock is now set to UTC by SNTP.
+- `PROJECT_VER` is set to `m5stopwatch-store` in `CMakeLists.txt`.
+- `upload_port` is removed from `platformio.ini`. Pass the port on the command line: `pio run -t upload --upload-port <PORT>`.
+
+---
+
+# M5StopWatch-UserDemo
+M5Stack StopWatch user demo for hardware evaluation.
+
+## Build
+
+### Fetch Dependencies
+
+```bash
+python3 ./fetch_repos.py
+```
+
+### Tool Chains
+
+[ESP-IDF v5.5.4](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32s3/index.html)
+
+### Build
+
+```bash
+idf.py build
+```
+
+### Flash
+
+```bash
+idf.py flash
+```
+
+## FluidBox Integration
+With genuine thanks to [omiya-bonsai](https://github.com/omiya-bonsai) for the open-source "FluidBox" fluid simulation demo for the M5Stack Stopwatch.
+Incorporated into the *M5StopWatch-UserDemo* project by [Simon J. Stuart](https://github.com/LK-Simon)
+
+## Power LED Off while Display On
+Incorporated into the *M5StopWatch-UserDemo* project by [Simon J. Stuart](https://github.com/LK-Simon) the green power indicator LED will now switch off when the AMOLED display is on. This will save a small amount of power, but also eliminate the distracting green LED when it is not necessary.
+
+## PlatformIO/PIOArduino build support
+Incorporated into the *M5StopWatch-UserDemo* project by [Simon J. Stuart](https://github.com/LK-Simon) you can now load the repository folder in Visual Studio Code with either PlatformIO or PIOArduino installed, and build/upload the demo directly to your M5Stack StopWatch device.
