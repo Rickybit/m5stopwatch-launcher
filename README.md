@@ -1,4 +1,4 @@
-# m5stopwatch-store
+# m5stopwatch-launcher
 
 A launcher menu with an app store for the M5Stack StopWatch: install, update and delete apps over Wi-Fi. Unofficial, not made by M5Stack.
 

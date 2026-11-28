@@ -101,6 +101,9 @@ bool is_private_host(const std::string& host)
     if (std::sscanf(host.c_str(), "%d.%d.%d.%d%c", &a, &b, &c, &d, &tail) != 4) {
         return false;
     }
+    if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255) {
+        return false;
+    }
     return a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) ||
            (a == 169 && b == 254);
 }
@@ -125,13 +128,21 @@ std::string read_store_url_setting()
     return value;
 }
 
+std::string trim(const std::string& s)
+{
+    size_t start = s.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) {
+        return "";
+    }
+    size_t end = s.find_last_not_of(" \t\r\n");
+    return s.substr(start, end - start + 1);
+}
+
 /* The store URL from the Wi-Fi setup page wins; otherwise the one built in from .env. */
 Store current_store()
 {
     Store store;
-    std::string url = read_store_url_setting();
-    url.erase(0, url.find_first_not_of(" \t\r\n"));
-    url.erase(url.find_last_not_of(" \t\r\n") + 1);
+    std::string url = trim(read_store_url_setting());
     if (!url.empty()) {
         size_t q = url.find('?');
         if (q != std::string::npos) {
@@ -354,6 +365,7 @@ esp_http_client_handle_t open_get(const Store& store, const std::string& url, in
         return nullptr;
     }
     set_token_header(client, store, url);
+    bool require_https = url.rfind("https://", 0) == 0;
     for (int hop = 0;; ++hop) {
         esp_err_t err = esp_http_client_open(client, 0);
         if (err != ESP_OK) {
@@ -390,11 +402,19 @@ esp_http_client_handle_t open_get(const Store& store, const std::string& url, in
         }
         esp_http_client_flush_response(client, nullptr);
         char next[512] = {};
-        if (esp_http_client_get_url(client, next, sizeof(next)) != ESP_OK || !check_transport(next, error)) {
-            if (error.empty()) {
-                error = "The store redirected to a URL that is too long";
-            }
+        if (esp_http_client_get_url(client, next, sizeof(next)) != ESP_OK) {
+            error = "The store redirected to a URL that is too long";
             break;
+        }
+        if (require_https && std::strncmp(next, "https://", 8) != 0) {
+            error = "An HTTPS store may not redirect to plain HTTP";
+            break;
+        }
+        if (!check_transport(next, error)) {
+            break;
+        }
+        if (std::strncmp(next, "https://", 8) == 0) {
+            require_https = true;
         }
         set_token_header(client, store, next);
         mclog::tagInfo(_tag, "redirected to {}", url_host(next));
@@ -494,13 +514,19 @@ void match_unknown_slots(const std::vector<CatalogApp>& apps)
             continue;
         }
         const std::string hex = to_hex(digest, sizeof(digest));
+        bool matched          = false;
         for (const auto& app : apps) {
             for (const auto& ver : app.versions) {
                 if (ver.digest == hex) {
                     SlotMeta meta{app.id, app.name, ver.version, app.icon, ver.url, ver.sha256, ver.size, app.entries};
                     save_meta(slot.label, meta);
                     mclog::tagInfo(_tag, "{} matches {} {}", slot.label, app.id, ver.version);
+                    matched = true;
+                    break;
                 }
+            }
+            if (matched) {
+                break;
             }
         }
     }
