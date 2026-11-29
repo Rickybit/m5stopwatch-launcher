@@ -611,7 +611,9 @@ bool load_catalog(const Store& store, std::string& body, std::string& error)
     return true;
 }
 
-void catalog_task(void*)
+/* A task never returns, and vTaskDelete() does not run destructors: the work of a job is
+ * in a function of its own, so that its strings and vectors are freed before the task ends. */
+void load_catalog_job()
 {
     Store store = current_store();
     std::string body;
@@ -619,17 +621,19 @@ void catalog_task(void*)
     std::vector<CatalogApp> apps;
     if (!load_catalog(store, body, error) || !parse_catalog(body, apps, error)) {
         set_job(JobState::Failed, error);
-        vTaskDelete(nullptr);
         return;
     }
     match_unknown_slots(apps);
-    {
-        std::lock_guard<std::mutex> lock(_mutex);
-        _catalog     = std::move(apps);
-        _has_catalog = true;
-        _job.status  = JobState::Done;
-        _job.message = "Loaded";
-    }
+    std::lock_guard<std::mutex> lock(_mutex);
+    _catalog     = std::move(apps);
+    _has_catalog = true;
+    _job.status  = JobState::Done;
+    _job.message = "Loaded";
+}
+
+void catalog_task(void*)
+{
+    load_catalog_job();
     vTaskDelete(nullptr);
 }
 
@@ -645,19 +649,16 @@ void fail_install(const esp_partition_t* partition, esp_ota_handle_t* ota, const
     set_job(JobState::Failed, message + ". The slot is now empty.");
 }
 
-void install_task(void* arg)
+void run_install_job(const InstallArgs* args)
 {
-    std::unique_ptr<InstallArgs> args(static_cast<InstallArgs*>(arg));
     Slot slot;
     if (!get(args->slot, slot)) {
         set_job(JobState::Failed, "No such slot");
-        vTaskDelete(nullptr);
         return;
     }
     const SlotMeta& meta = args->meta;
     if (meta.size > slot.capacity) {
         set_job(JobState::Failed, "The app does not fit in this slot");
-        vTaskDelete(nullptr);
         return;
     }
 
@@ -668,21 +669,18 @@ void install_task(void* arg)
     esp_http_client_handle_t client = open_get(store, join_url(store, meta.url), length, status, error);
     if (client == nullptr) {
         set_job(JobState::Failed, error);
-        vTaskDelete(nullptr);
         return;
     }
     if (status != 200) {
         error = http_error(client, status);
         close_client(client);
         set_job(JobState::Failed, error);
-        vTaskDelete(nullptr);
         return;
     }
     // No Content-Length (chunked): the byte count and the SHA-256 below still decide.
     if (length != 0 && length != static_cast<int64_t>(meta.size)) {
         close_client(client);
         set_job(JobState::Failed, "The store sent a different size than its catalog");
-        vTaskDelete(nullptr);
         return;
     }
 
@@ -698,7 +696,6 @@ void install_task(void* arg)
     if (err != ESP_OK) {
         close_client(client);
         fail_install(slot.partition, nullptr, std::string("Cannot open the slot (") + esp_err_to_name(err) + ")");
-        vTaskDelete(nullptr);
         return;
     }
 
@@ -758,6 +755,14 @@ void install_task(void* arg)
         mclog::tagInfo(_tag, "installed {} {} in {} ({} ms, {} KB/s)", meta.id, meta.version, slot.label, ms,
                        static_cast<uint64_t>(meta.size) * 1000 / 1024 / ms);
         set_job(JobState::Done, "Installed in " + slot.label);
+    }
+}
+
+void install_task(void* arg)
+{
+    {
+        std::unique_ptr<InstallArgs> args(static_cast<InstallArgs*>(arg));
+        run_install_job(args.get());
     }
     vTaskDelete(nullptr);
 }

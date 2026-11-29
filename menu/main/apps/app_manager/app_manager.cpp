@@ -333,7 +333,7 @@ void AppManager::show_app(const std::string& appId, int targetSlot)
         items.push_back({label, [this, appId, version, targetSlot]() {
                              go([this, appId, version, targetSlot]() {
                                  if (targetSlot > 0) {
-                                     confirm_install(appId, version, targetSlot);
+                                     confirm_install(appId, version, targetSlot, targetSlot);
                                  } else {
                                      show_choose_slot(appId, version);
                                  }
@@ -355,7 +355,7 @@ void AppManager::show_choose_slot(const std::string& appId, const std::string& v
     auto slots    = app_slots::list();
     int slot      = app_slots::pickSlot(slots, app, size);
     if (slot > 0) {
-        confirm_install(appId, version, slot);
+        confirm_install(appId, version, slot, 0);
         return;
     }
 
@@ -366,7 +366,7 @@ void AppManager::show_choose_slot(const std::string& appId, const std::string& v
         }
         int index = s.index;
         items.push_back({slot_line(s), [this, appId, version, index]() {
-                             go([this, appId, version, index]() { confirm_install(appId, version, index); });
+                             go([this, appId, version, index]() { confirm_install(appId, version, index, 0); });
                          }});
     }
     if (items.empty()) {
@@ -378,7 +378,7 @@ void AppManager::show_choose_slot(const std::string& appId, const std::string& v
     show_menu({{"Replace which app?", items}}, [this, appId]() { show_app(appId, 0); });
 }
 
-void AppManager::confirm_install(const std::string& appId, const std::string& version, int slotIndex)
+void AppManager::confirm_install(const std::string& appId, const std::string& version, int slotIndex, int targetSlot)
 {
     app_slots::CatalogApp app;
     app_slots::Slot slot;
@@ -390,7 +390,7 @@ void AppManager::confirm_install(const std::string& appId, const std::string& ve
         show_info("Too big",
                   fmt::format("{} {} needs {}; slot {} holds {}.", app.name, version, mb(app.find(version)->size),
                               slotIndex, mb(slot.capacity)),
-                  [this, appId, slotIndex]() { show_app(appId, slotIndex); });
+                  [this, appId, targetSlot]() { show_app(appId, targetSlot); });
         return;
     }
     bool replaces_other = slot.hasImage && !(slot.hasMeta && slot.meta.id == appId);
@@ -403,9 +403,10 @@ void AppManager::confirm_install(const std::string& appId, const std::string& ve
          [this, appId, version, slotIndex]() {
              go([this, appId, version, slotIndex]() { start_install(appId, version, slotIndex); });
          }},
-        {"Cancel", [this, appId]() { go([this, appId]() { show_app(appId, 0); }); }},
+        {"Cancel", [this, appId, targetSlot]() { go([this, appId, targetSlot]() { show_app(appId, targetSlot); }); }},
     };
-    show_menu({{fmt::format("Replace {}?", slot.displayName()), items}}, [this, appId]() { show_app(appId, 0); });
+    show_menu({{fmt::format("Replace {}?", slot.displayName()), items}},
+              [this, appId, targetSlot]() { show_app(appId, targetSlot); });
 }
 
 void AppManager::confirm_delete(int index)

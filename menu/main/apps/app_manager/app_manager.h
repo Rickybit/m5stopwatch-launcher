@@ -65,7 +65,8 @@ private:
     void show_store(int targetSlot);
     void show_app(const std::string& appId, int targetSlot);
     void show_choose_slot(const std::string& appId, const std::string& version);
-    void confirm_install(const std::string& appId, const std::string& version, int slot);
+    /* targetSlot is the slot the store was opened for (0: none); Cancel goes back with it. */
+    void confirm_install(const std::string& appId, const std::string& version, int slot, int targetSlot);
     void confirm_delete(int index);
     void with_catalog(Action then);
     bool require_wifi(Action retry);
