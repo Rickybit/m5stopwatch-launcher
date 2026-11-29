@@ -84,6 +84,10 @@ class Conflict(StoreError):
     status = 409
 
 
+class WriteFailed(StoreError):
+    status = 500
+
+
 def load_env(paths) -> None:
     """KEY=VALUE lines (the repository's .env format). Values already set in the environment win."""
     for path in paths:
@@ -350,15 +354,39 @@ class Store:
                 "notes": notes,
                 "published": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             }
-            app_dir.mkdir(exist_ok=True)
-            (app_dir / f"{version}.bin").write_bytes(data)
-            (app_dir / f"{version}.json").write_text(json.dumps(meta, indent=2) + "\n")
-            info_path.write_text(json.dumps(info, indent=2) + "\n")
-            self.git("add", "--", f"{app_id}/app.json", f"{app_id}/{version}.bin", f"{app_id}/{version}.json")
-            message = f"Publish {app_id} {version}" + (f"\n\n{notes}" if notes else "")
-            self.git("commit", "-q", "-m", message)
-            self.git("tag", f"{app_id}/{version}")
+            files = [f"{app_id}/app.json", f"{app_id}/{version}.bin", f"{app_id}/{version}.json"]
+            head = self.git("rev-parse", "HEAD").strip()
+            old_info = info_path.read_bytes() if info_path.is_file() else None
+            try:
+                app_dir.mkdir(exist_ok=True)
+                (app_dir / f"{version}.bin").write_bytes(data)
+                (app_dir / f"{version}.json").write_text(json.dumps(meta, indent=2) + "\n")
+                info_path.write_text(json.dumps(info, indent=2) + "\n")
+                self.git("add", "--", *files)
+                message = f"Publish {app_id} {version}" + (f"\n\n{notes}" if notes else "")
+                self.git("commit", "-q", "-m", message)
+                self.git("tag", f"{app_id}/{version}")
+            except (OSError, RuntimeError) as e:
+                self._undo_publish(head, files, old_info)
+                raise WriteFailed(f"{app_id} {version} was not published: {e}") from None
             return meta
+
+    def _undo_publish(self, head: str, files: list, old_info) -> None:
+        """Puts the store back as it was before a publish that failed partway, so that the
+        catalog does not list the version and the same version can be published again.
+        `files` is app.json, the image and its record; `old_info` is app.json's old content."""
+        if self.git("rev-parse", "HEAD").strip() != head:  # committed, but not tagged
+            self.git("reset", "-q", "--soft", head, check=False)
+        self.git("reset", "-q", head, "--", *files, check=False)
+        info_path, *version_files = (self.root / f for f in files)
+        for path in version_files:
+            path.unlink(missing_ok=True)
+        if old_info is not None:
+            info_path.write_bytes(old_info)
+            return
+        info_path.unlink(missing_ok=True)
+        if info_path.parent.is_dir() and not any(info_path.parent.iterdir()):
+            info_path.parent.rmdir()
 
     def delete(self, app_id: str, version: str) -> None:
         with self.lock:
@@ -489,7 +517,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self._guard(admin=True):
             return
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
         if length <= 0 or length > MAX_IMAGE:
             self._error(400 if length <= 0 else 413, "body must be an image of at most 4 MiB")
             return

@@ -1,6 +1,7 @@
 """Self-checks for the app store (no watch needed): python3 -m unittest -v test_appstore (in appstore/)."""
 
 import hashlib
+import http.client
 import io
 import json
 import shutil
@@ -13,6 +14,7 @@ import urllib.error
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import esp_image
 import publish
@@ -104,6 +106,37 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.store.catalog()["apps"], [])
         self.store.restore("idea", "1")
         self.assertEqual(self.store.catalog()["apps"][0]["name"], "Idea")
+
+    def test_failed_publish_leaves_the_store_unchanged(self):
+        self.store.publish("sensor", "1.0", make_image(payload=b"a" * 300), name="Sensor")
+        info = self.store.root / "sensor" / "app.json"
+
+        def state():
+            return (self.store.git("rev-parse", "HEAD"), self.store.git("status", "--porcelain"),
+                    self.store.git("tag", "-l"), self.store.catalog(), info.read_bytes(),
+                    sorted(p.name for p in self.store.root.iterdir()))
+
+        before = state()
+        image = make_image(payload=b"b" * 300)
+        # git refuses this tag name, after the commit was already made.
+        with self.assertRaises(server.WriteFailed):
+            self.store.publish("sensor", "1..1", image, name="Renamed")
+        self.assertEqual(state(), before)
+
+        real_git = self.store.git
+
+        def failing_commit(*args, **kwargs):
+            if args[0] == "commit":
+                raise RuntimeError("git commit failed: disk full")
+            return real_git(*args, **kwargs)
+
+        for app_id in ("sensor", "fresh"):  # an app that exists, and a first version
+            with mock.patch.object(self.store, "git", failing_commit), self.assertRaises(server.WriteFailed):
+                self.store.publish(app_id, "1.1", image, name="Renamed")
+            self.assertEqual(state(), before)
+
+        self.store.publish("sensor", "1.1", image)  # the same version can be published again
+        self.assertEqual(self.store.catalog()["apps"][0]["latest"], "1.1")
 
     def test_entries(self):
         img = make_image()
@@ -222,6 +255,19 @@ class HttpTest(unittest.TestCase):
         status, body = self.call("GET", "/catalog.json", "read-secret")
         self.assertEqual((status, body), (200, self.store.catalog_json()))
         self.assertEqual(self.call("GET", "/catalog.sig", "read-secret")[0], 404)  # no signing key
+
+    def test_bad_content_length(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+        try:
+            conn.putrequest("PUT", "/api/apps/demo/1")
+            conn.putheader("X-Token", "admin-secret")
+            conn.putheader("Content-Length", "abc")
+            conn.endheaders()
+            response = conn.getresponse()
+            self.assertEqual(response.status, 400)
+            self.assertIn("error", json.loads(response.read()))
+        finally:
+            conn.close()
 
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
     def test_signed_catalog(self):
