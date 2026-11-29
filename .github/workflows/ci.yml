@@ -1,0 +1,45 @@
+# Checks every push: the app store's tests, and that the menu still builds the way it is
+# released (tools/public_build.py, from an empty settings file). No secrets are used.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  appstore:
+    name: App store tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python appstore/test_appstore.py
+
+  menu:
+    name: Menu build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('menu/platformio.ini', 'menu/main/idf_component.yml', 'menu/dependencies.lock') }}
+      - run: pip install platformio==6.2.0
+      - run: python tools/public_build.py --store-url https://m5stopwatch-launcher.pages.dev
+        env:
+          PIO: pio
