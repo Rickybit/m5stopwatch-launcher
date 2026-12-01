@@ -487,7 +487,8 @@ bool Hal::loadPreviousBadgeImage(lv_obj_t* image)
     return false;
 }
 
-void Hal::startBadgeEditModeViaAp(std::function<void(std::string_view)> onLog)
+void Hal::startBadgeEditModeViaAp(std::function<void(std::string_view)> onLog,
+                                  std::function<void(std::string_view)> onQrCode)
 {
     mclog::tagInfo(_tag, "start badge edit mode via AP");
 
@@ -505,6 +506,7 @@ void Hal::startBadgeEditModeViaAp(std::function<void(std::string_view)> onLog)
                                      .onGetImage  = get_badge_image,
                                      .onSetActive = set_active_badge_slot,
                                      .onDelete    = delete_badge_slot,
+                                     .onAccessPoint = onQrCode,
                                  });
     wifi_exit_badge_ap();
 }

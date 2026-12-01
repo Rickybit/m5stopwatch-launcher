@@ -5,6 +5,7 @@
  */
 #include "hal.h"
 #include "utils/settings/settings.h"
+#include "utils/setup_ap/setup_ap.h"
 
 #include <esp_log.h>
 #include <esp_sntp.h>
@@ -301,6 +302,23 @@ private:
         auto& wifi = WifiManager::GetInstance();
         wifi.StopStation();
         wifi.StartConfigAp();
+
+        // The library opens it without a password; close that before it is used.
+        if (wifi.IsConfigMode()) {
+            const esp_err_t ret = setup_ap::protect_running_ap();
+            if (ret != ESP_OK) {
+                mclog::tagError(_tag, "cannot protect the setup AP: {}", esp_err_to_name(ret));
+                wifi.StopConfigAp();
+
+                std::lock_guard<std::recursive_mutex> lock(_mutex);
+                _restart_station_requested = false;  // or it would be reopened at once
+                _station_deadline_ms       = 0;
+                _status.mode               = Hal::WifiMode::Error;
+                _status.configMode         = false;
+                _status.message            = "Setup AP failed";
+                return;
+            }
+        }
 
         std::lock_guard<std::recursive_mutex> lock(_mutex);
         _station_deadline_ms = 0;

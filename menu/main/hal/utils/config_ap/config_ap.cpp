@@ -27,6 +27,8 @@
 #include <lwip/ip_addr.h>
 #include <nvs_flash.h>
 
+#include <hal/utils/setup_ap/setup_ap.h>
+
 namespace badge::config_ap {
 namespace {
 
@@ -130,7 +132,15 @@ public:
             return false;
         }
 
-        log("Connect to Wi-Fi: " + _ssid + "\nAnd open page:\n" + std::string(_ap_url));
+        if (_callbacks.onAccessPoint) {
+            _callbacks.onAccessPoint(setup_ap::qr_payload(_ssid));
+        }
+        // not through log(): the password stays out of the serial log
+        ESP_LOGI(_tag, "access point %s is up", _ssid.c_str());
+        if (_on_log) {
+            _on_log("Scan to join, or Wi-Fi:\n" + _ssid + "\nPassword: " + setup_ap::password() + "\nthen open " +
+                    std::string(_ap_url));
+        }
 
         xEventGroupWaitBits(_event_group, _exit_requested_bit, pdTRUE, pdFALSE, portMAX_DELAY);
 
@@ -176,7 +186,7 @@ private:
         strncpy(reinterpret_cast<char*>(wifi_config.ap.ssid), _ssid.c_str(), sizeof(wifi_config.ap.ssid) - 1);
         wifi_config.ap.ssid_len       = _ssid.size();
         wifi_config.ap.max_connection = 4;
-        wifi_config.ap.authmode       = WIFI_AUTH_OPEN;
+        setup_ap::require_password(wifi_config);
 
         esp_err_t ret = esp_wifi_stop();
         if (ret != ESP_OK && ret != ESP_ERR_WIFI_NOT_STARTED && ret != ESP_ERR_WIFI_MODE) {

@@ -7,6 +7,7 @@
 #include <assets/assets.h>
 #include <mooncake_log.h>
 #include <hal/hal.h>
+#include <hal/utils/setup_ap/setup_ap.h>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -342,9 +343,93 @@ public:
         }
 
         _status_label->setText(buildStatusText(status));
+
+        if (status.mode == Hal::WifiMode::ConfigAp && !status.apSsid.empty()) {
+            showSetupAp(status.apSsid);
+        } else if (_ap_panel) {
+            _ap_panel->addFlag(LV_OBJ_FLAG_HIDDEN);
+        }
     }
 
 private:
+    // Covers the screen while the setup access point is open: a QR code that joins it,
+    // and its name and password to type instead.
+    void showSetupAp(const std::string& ssid)
+    {
+        if (!_ap_panel) {
+            createSetupApPanel();
+        }
+        if (ssid != _ap_ssid) {
+            _ap_ssid = ssid;
+            const std::string data = setup_ap::qr_payload(ssid);
+            lv_qrcode_update(_ap_qr, data.data(), data.size());
+            _ap_label->setText(ssid + "\nPassword: " + setup_ap::password() + "\n192.168.4.1");
+        }
+        _ap_panel->removeFlag(LV_OBJ_FLAG_HIDDEN);
+    }
+
+    void createSetupApPanel()
+    {
+        _ap_panel = std::make_unique<Container>(_panel->get());
+        _ap_panel->align(LV_ALIGN_CENTER, 0, 0);
+        _ap_panel->setSize(466, 466);
+        _ap_panel->setRadius(0);
+        _ap_panel->setBorderWidth(0);
+        _ap_panel->setPaddingAll(0);
+        _ap_panel->setBgColor(lv_color_hex(0x000000));
+        _ap_panel->setBgOpa(LV_OPA_COVER);
+        _ap_panel->removeFlag(LV_OBJ_FLAG_SCROLLABLE);
+
+        _ap_title = std::make_unique<Label>(_ap_panel->get());
+        _ap_title->setText("Scan to set up");
+        _ap_title->setTextFont(&lv_font_montserrat_22);
+        _ap_title->setTextColor(lv_color_hex(0xFFFFFF));
+        _ap_title->align(LV_ALIGN_TOP_MID, 0, 28);
+
+        _ap_qr = lv_qrcode_create(_ap_panel->get());  // deleted with the panel
+        lv_qrcode_set_size(_ap_qr, 200);
+        lv_qrcode_set_dark_color(_ap_qr, lv_color_black());
+        lv_qrcode_set_light_color(_ap_qr, lv_color_white());
+        lv_qrcode_set_quiet_zone(_ap_qr, true);
+        lv_obj_align(_ap_qr, LV_ALIGN_TOP_MID, 0, 62);
+
+        _ap_label = std::make_unique<Label>(_ap_panel->get());
+        _ap_label->setTextFont(&lv_font_montserrat_20);
+        _ap_label->setTextColor(lv_color_hex(0xD0D0D0));
+        _ap_label->setWidth(360);
+        _ap_label->setTextAlign(LV_TEXT_ALIGN_CENTER);
+        _ap_label->align(LV_ALIGN_TOP_MID, 0, 274);
+
+        _ap_off_button = std::make_unique<Button>(_ap_panel->get());
+        _ap_off_button->align(LV_ALIGN_CENTER, -66, 163);
+        _ap_off_button->setSize(120, 56);
+        _ap_off_button->setRadius(28);
+        _ap_off_button->setBorderWidth(0);
+        _ap_off_button->setShadowWidth(0);
+        _ap_off_button->setBgColor(lv_color_hex(0x4C4C4C));
+        _ap_off_button->label().setText("Wi-Fi off");
+        _ap_off_button->label().setTextFont(&lv_font_montserrat_20);
+        _ap_off_button->label().setTextColor(lv_color_hex(0xFFFFFF));
+        _ap_off_button->label().align(LV_ALIGN_CENTER, 0, 0);
+        _ap_off_button->onClick().connect([this]() {
+            _pending_enabled = false;
+            _has_pending     = true;
+        });
+
+        _ap_ok_button = std::make_unique<Button>(_ap_panel->get());
+        _ap_ok_button->align(LV_ALIGN_CENTER, 66, 163);
+        _ap_ok_button->setSize(120, 56);
+        _ap_ok_button->setRadius(28);
+        _ap_ok_button->setBorderWidth(0);
+        _ap_ok_button->setShadowWidth(0);
+        _ap_ok_button->setBgColor(lv_color_hex(0x4AD78C));
+        _ap_ok_button->label().setText("OK");
+        _ap_ok_button->label().setTextFont(&lv_font_montserrat_22);
+        _ap_ok_button->label().setTextColor(lv_color_hex(0x0F5831));
+        _ap_ok_button->label().align(LV_ALIGN_CENTER, 0, 0);
+        _ap_ok_button->onClick().connect([this]() { _done_requested = true; });
+    }
+
     std::string buildStatusText(const Hal::WifiStatus& status) const
     {
         switch (status.mode) {
@@ -377,6 +462,14 @@ private:
     std::unique_ptr<Switch> _switch_widget;
     std::unique_ptr<Label> _status_label;
     std::unique_ptr<Button> _ok_button;
+    // declared after _panel: the children are destroyed before the panel that holds them
+    std::unique_ptr<Container> _ap_panel;
+    std::unique_ptr<Label> _ap_title;
+    lv_obj_t* _ap_qr = nullptr;
+    std::unique_ptr<Label> _ap_label;
+    std::unique_ptr<Button> _ap_off_button;
+    std::unique_ptr<Button> _ap_ok_button;
+    std::string _ap_ssid;
     bool _syncing_switch = false;
     bool _pending_enabled = false;
     bool _has_pending = false;

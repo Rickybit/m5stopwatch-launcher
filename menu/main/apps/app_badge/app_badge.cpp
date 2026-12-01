@@ -72,10 +72,15 @@ void AppBadge::onRunning()
         mclog::info("start badge edit mode");
         auto loading_page = std::make_unique<view::LoadingPage>(0x2B2B2B, 0xFFFFFF);
         GetHAL().lvglUnlock();
-        GetHAL().startBadgeEditModeViaAp([&](std::string_view msg) {
-            LvglLockGuard lock;
-            loading_page->setMessage(msg);
-        });
+        GetHAL().startBadgeEditModeViaAp(
+            [&](std::string_view msg) {
+                LvglLockGuard lock;
+                loading_page->setMessage(msg);
+            },
+            [&](std::string_view qr) {
+                LvglLockGuard lock;
+                loading_page->showQrCode(qr);
+            });
         GetHAL().lvglLock();
 
         // Reload image

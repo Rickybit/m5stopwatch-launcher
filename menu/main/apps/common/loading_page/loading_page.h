@@ -36,9 +36,26 @@ public:
         _msg->setText(msg);
     }
 
+    // A QR code above the message, which moves down to make room.
+    void showQrCode(std::string_view data)
+    {
+        if (_qr == nullptr) {
+            _qr = lv_qrcode_create(_panel->get());  // deleted with the panel
+            lv_qrcode_set_size(_qr, 200);
+            lv_qrcode_set_dark_color(_qr, lv_color_black());
+            lv_qrcode_set_light_color(_qr, lv_color_white());
+            lv_qrcode_set_quiet_zone(_qr, true);
+            lv_obj_align(_qr, LV_ALIGN_CENTER, 0, -70);
+            _msg->setTextFont(&lv_font_montserrat_20);
+            _msg->align(LV_ALIGN_CENTER, 0, 105);
+        }
+        lv_qrcode_update(_qr, data.data(), data.size());
+    }
+
 private:
     std::unique_ptr<uitk::lvgl_cpp::Container> _panel;
     std::unique_ptr<uitk::lvgl_cpp::Label> _msg;
+    lv_obj_t* _qr = nullptr;
 };
 
 }  // namespace view

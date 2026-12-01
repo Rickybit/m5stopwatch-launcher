@@ -283,7 +283,9 @@ public:
     bool loadBadgeImage(lv_obj_t* image);
     bool loadNextBadgeImage(lv_obj_t* image);
     bool loadPreviousBadgeImage(lv_obj_t* image);
-    void startBadgeEditModeViaAp(std::function<void(std::string_view)> onLog);
+    // onQrCode gets the text of a QR code that joins the access point
+    void startBadgeEditModeViaAp(std::function<void(std::string_view)> onLog,
+                                 std::function<void(std::string_view)> onQrCode);
 
     /* ---------------------------------- Guide --------------------------------- */
     bool shouldShowGuide();

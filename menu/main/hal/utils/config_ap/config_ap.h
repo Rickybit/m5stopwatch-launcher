@@ -49,6 +49,8 @@ struct Callbacks {
     ImageHandler onGetImage;
     SetActiveHandler onSetActive;
     DeleteHandler onDelete;
+    // the access point is up; the text of a QR code that joins it
+    std::function<void(std::string_view)> onAccessPoint;
 };
 
 bool run(const std::function<void(std::string_view)>& onLog, const Callbacks& callbacks);
