@@ -464,7 +464,8 @@ std::string http_error(esp_http_client_handle_t client, int status)
 }
 
 /* ------------------------------------------------------------- Catalog ---- */
-bool parse_catalog(const std::string& body, std::vector<CatalogApp>& apps, std::string& error)
+/* `serial` is the time of the store's last change (0 when the catalog has none). */
+bool parse_catalog(const std::string& body, std::vector<CatalogApp>& apps, uint32_t& serial, std::string& error)
 {
     JsonDocument doc;
     if (deserializeJson(doc, body)) {
@@ -476,6 +477,7 @@ bool parse_catalog(const std::string& body, std::vector<CatalogApp>& apps, std::
         error = "The store's catalog is newer than this menu. Update the menu over USB.";
         return false;
     }
+    serial = doc["serial"] | 0u;
     for (JsonObject a : doc["apps"].as<JsonArray>()) {
         CatalogApp app;
         app.id     = a["id"] | "";
@@ -561,9 +563,10 @@ bool fetch_small(const Store& store, const std::string& path, size_t limit, std:
 /* catalog.json and its signature. A store on the Internet must sign its catalog with a key
  * built into this menu; a LAN store may leave it unsigned. A LAN store running an older
  * server.py has only /api/apps. */
-bool load_catalog(const Store& store, std::string& body, std::string& error)
+bool load_catalog(const Store& store, std::string& body, bool& signedCatalog, std::string& error)
 {
-    int status = 0;
+    signedCatalog = false;
+    int status    = 0;
     if (!fetch_small(store, "/catalog.json", _catalog_max_size, body, status, error)) {
         return false;
     }
@@ -608,6 +611,54 @@ bool load_catalog(const Store& store, std::string& body, std::string& error)
         return false;
     }
     mclog::tagInfo(_tag, "catalog signature ok");
+    signedCatalog = true;
+    return true;
+}
+
+/* NVS key for the highest catalog serial read from this store: "cat" + 8 hex digits of the
+ * SHA-256 of its URL (without the token), so that each store keeps its own. */
+std::string serial_key(const Store& store)
+{
+    uint8_t hash[32];
+    mbedtls_sha256(reinterpret_cast<const unsigned char*>(store.base.data()), store.base.size(), hash, 0);
+    return "cat" + to_hex(hash, 4);
+}
+
+/* A signed catalog stays valid forever, so a host could send an old one again to bring back
+ * a version the store has since deleted. Refuse a signed catalog older than one already read
+ * from the same store. Unsigned (LAN) catalogs are not checked: anyone could set their serial. */
+bool check_serial(const Store& store, uint32_t serial, std::string& error)
+{
+    const std::string key = serial_key(store);
+    uint32_t seen         = 0;
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open(_nvs_ns, NVS_READWRITE, &nvs);
+    if (err != ESP_OK) {
+        error = std::string("Cannot open NVS (") + esp_err_to_name(err) + ")";
+        return false;
+    }
+    err = nvs_get_u32(nvs, key.c_str(), &seen);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        nvs_close(nvs);
+        error = std::string("Cannot read NVS (") + esp_err_to_name(err) + ")";
+        return false;
+    }
+    if (serial < seen) {
+        nvs_close(nvs);
+        mclog::tagWarn(_tag, "catalog serial {} is older than {}", serial, seen);
+        error = "The store sent an older app list than this watch has already seen. Try again later.";
+        return false;
+    }
+    if (serial > seen) {
+        err = nvs_set_u32(nvs, key.c_str(), serial);
+        if (err == ESP_OK) {
+            err = nvs_commit(nvs);
+        }
+        if (err != ESP_OK) {  // still safe to show: it is newer than anything seen
+            mclog::tagWarn(_tag, "cannot save catalog serial: {}", esp_err_to_name(err));
+        }
+    }
+    nvs_close(nvs);
     return true;
 }
 
@@ -619,7 +670,10 @@ void load_catalog_job()
     std::string body;
     std::string error;
     std::vector<CatalogApp> apps;
-    if (!load_catalog(store, body, error) || !parse_catalog(body, apps, error)) {
+    bool signedCatalog = false;
+    uint32_t serial    = 0;
+    if (!load_catalog(store, body, signedCatalog, error) || !parse_catalog(body, apps, serial, error) ||
+        (signedCatalog && !check_serial(store, serial, error))) {
         set_job(JobState::Failed, error);
         return;
     }

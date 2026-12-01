@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -156,9 +157,31 @@ class StoreTest(unittest.TestCase):
         doc = json.loads(raw)
         self.assertEqual(doc["format"], 1)
         self.assertRegex(doc["generated"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(doc["serial"], int(self.store.git("log", "-1", "--format=%ct")))
         versions = doc["apps"][0]["versions"]
         self.assertEqual(len(versions), server.CATALOG_LIMIT)
         self.assertEqual(versions[0]["version"], "1.11")
+
+    def test_serial_grows_and_export_refuses_an_older_store(self):
+        def at(stamp):  # commits made at this time (git's own date format)
+            return mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"{stamp} +0000"})
+
+        with at(1800000000):
+            self.store.publish("a", "1", make_image())
+        self.assertEqual(json.loads(self.store.catalog_json())["serial"], 1800000000)
+        site = Path(self.tmp.name) / "site"
+        self.store.export(site)
+        with at(1800000100):
+            self.store.publish("a", "2", make_image(payload=b"y" * 300))
+        self.store.export(site)  # a newer catalog replaces the older one
+        self.assertEqual(json.loads((site / "catalog.json").read_bytes())["serial"], 1800000100)
+
+        older = server.Store(Path(self.tmp.name) / "older")
+        with at(1700000000):
+            older.init()
+        with self.assertRaises(server.StoreError):
+            older.export(site)
+        self.assertEqual(json.loads((site / "catalog.json").read_bytes())["serial"], 1800000100)  # untouched
 
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
     def test_export_and_signature(self):

@@ -247,11 +247,13 @@ class Store:
 
     def catalog_json(self, limit: int = CATALOG_LIMIT) -> bytes:
         """catalog.json: the same bytes for the same store state, so that a signature made
-        once stays valid. `generated` is the time of the store's last change."""
+        once stays valid. `generated` is the time of the store's last change, and `serial`
+        the same time in seconds: a watch refuses a signed catalog with a lower serial than
+        one it has already read from that store (an old catalog sent again)."""
         stamp = self.git("log", "-1", "--format=%ct", check=False).strip()
-        generated = (datetime.fromtimestamp(int(stamp), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                     if stamp.isdigit() else "")
-        doc = {"format": 1, "generated": generated, "apps": self.catalog(limit)["apps"]}
+        serial = int(stamp) if stamp.isdigit() else 0
+        generated = datetime.fromtimestamp(serial, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if serial else ""
+        doc = {"format": 1, "generated": generated, "serial": serial, "apps": self.catalog(limit)["apps"]}
         raw = json.dumps(doc, separators=(",", ":")).encode()
         if len(raw) > CATALOG_MAX:
             raise StoreError(f"catalog.json is {len(raw)} bytes; the watch reads at most {CATALOG_MAX}")
@@ -266,6 +268,14 @@ class Store:
             raise StoreError(f"{out} is not empty and was not written by export; use an empty folder")
         raw = self.catalog_json(limit)
         doc = json.loads(raw)
+        old_serial = 0
+        try:
+            old_serial = int(json.loads((out / "catalog.json").read_bytes()).get("serial", 0))
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        if doc["serial"] < old_serial:
+            raise StoreError(f"{out} has a newer catalog (serial {old_serial}) than this store ({doc['serial']}); "
+                             "watches that read it would refuse this one. Export from the store it came from.")
         sig = sign(raw, key_path) if key_path else None
 
         out.mkdir(parents=True, exist_ok=True)

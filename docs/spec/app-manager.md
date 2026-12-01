@@ -74,6 +74,7 @@ Redirects (301, 302, 303, 307, 308) are followed up to five times; an https URL 
 1. `GET <store>/catalog.json` (at most 64 KB). A `format` higher than 1 is refused (`The store's catalog is newer than this menu`).
 2. `GET <store>/catalog.sig`: an ECDSA P-256 / SHA-256 signature (DER) of the exact bytes of `catalog.json`. It must verify with one of the public keys built into the menu. Errors: `The store's catalog is not signed`, `The catalog's signature does not match this menu's store key`, `This menu was built without the store's key`.
 3. The catalog's SHA-256 values then vouch for the images: a signed catalog makes the host (and anyone between it and the watch) unable to swap an image unnoticed.
+4. A signature never expires, so a host could send an old signed catalog again, for example to bring back a version the store has deleted. The catalog's `serial` (the time of the store's last change, in seconds) guards against this: the watch keeps the highest serial it has read from each store (NVS `appslots` / `cat<8 hex digits of the SHA-256 of the store URL>`, one entry per store) and refuses a signed catalog with a lower one (`The store sent an older app list than this watch has already seen`). A catalog without `serial` counts as 0, so it is accepted only until the watch has read one with a serial. Unsigned LAN catalogs are not checked. A host can still keep sending the newest catalog the watch has seen, which hides later changes; only an expiry date would catch that, and it would mean re-signing on a schedule.
 
 ### Install
 
@@ -199,7 +200,7 @@ python3 server.py keygen <key.pem> # a signing key; prints the public key
 | Method | Path | Token | Answer |
 |---|---|---|---|
 | `GET` | `/` | none | `m5 appstore ok` |
-| `GET` | `/catalog.json` | read | `{"format": 1, "generated", "apps": [...]}`: the catalog the watch reads, 10 versions per app, the same bytes until the store changes |
+| `GET` | `/catalog.json` | read | `{"format": 1, "generated", "serial", "apps": [...]}`: the catalog the watch reads, 10 versions per app, the same bytes until the store changes. `generated` and `serial` are the time of the last commit (ISO 8601 and seconds) |
 | `GET` | `/catalog.sig` | read | its signature (`404` without `APPSTORE_SIGNING_KEY`) |
 | `GET` | `/api/apps?limit=N` | read | `{"apps": [{"id", "name", "icon", "entries", "latest", "versions": [{..., "url"}]}]}`, newest version first, at most `N` per app (all without `limit`). The watch asks for 10. |
 | `GET` | `/apps/<id>/<version>.bin` | read | the image |
@@ -269,7 +270,7 @@ python3 appstore/server.py --store ~/m5-appstore/apps export ~/m5-appstore/site 
 npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
 ```
 
-`export` refuses a folder it did not write. Wrangler needs a Cloudflare account (`npx wrangler login`, or `CLOUDFLARE_API_TOKEN` with the Pages Edit permission); a deploy replaces the whole site and uploads only files that changed.
+`export` refuses a folder it did not write, and a store whose catalog is older (lower `serial`) than the one already in the folder: watches that read the newer one would refuse it. Always export the public store from the same store folder. Wrangler needs a Cloudflare account (`npx wrangler login`, or `CLOUDFLARE_API_TOKEN` with the Pages Edit permission); a deploy replaces the whole site and uploads only files that changed.
 
 ### Public builds and M5Burner
 
