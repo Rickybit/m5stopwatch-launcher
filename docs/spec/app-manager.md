@@ -21,7 +21,9 @@ The watch keeps up to three separately built programs next to the launcher menu.
 | 2 | `ota_2` | `0x920000` | 2 MiB | apps up to 2 MiB |
 | 3 | `ota_3` | `0xb20000` | 2 MiB | apps up to 2 MiB |
 
-The full table is [`menu/partitions.csv`](../../menu/partitions.csv): `nvs` at `0x9000`, `otadata` at `0xd000`, `phy_init` at `0xf000`, the four app partitions above, `storage` (FAT, 2.8 MiB) at `0xd20000` and `coredump` at `0xff0000`. An ESP32 app image runs from any OTA partition, so the slot is chosen when the app is installed, not when it is built.
+The full table is [`menu/partitions.csv`](../../menu/partitions.csv): `otadata` at `0xd000`, `phy_init` at `0xf000`, the four app partitions above, `nvs` (64 KiB) at `0xd20000`, `storage` (FAT, 2.75 MiB) at `0xd30000` and `coredump` at `0xff0000`. An ESP32 app image runs from any OTA partition, so the slot is chosen when the app is installed, not when it is built.
+
+`nvs` is shared by the menu and every app: the menu's Wi-Fi settings and slot records, and whatever the apps save. It lies after the slots so that a menu update through M5Burner, which writes everything from `0x0` to the end of the menu, does not erase it (M5Stack's table has it at `0x9000`, 16 KiB). 64 KiB is about 1,900 entries of 32 bytes; a fresh watch uses about 180.
 
 When no slot is chosen, the App Manager installs into:
 
@@ -284,7 +286,7 @@ builds the menu from an empty settings file (no store token or LAN address; the 
 |---|---|
 | `stopwatch-menu-<version>.bin` | M5Burner (web: https://burner.m5stack.com, device StopWatch). One file written at `0x0`: bootloader, partition table and menu (`firmware.factory.bin`), ending before `ota_1`. |
 
-M5Burner's browser flashing (Chrome or Edge) writes the file at `0x0` and offers **Erase whole flash before burning**: keep it on for the first install. For a later menu update turn it off: the apps in the slots stay, but the file covers NVS (`0x9000`) with `0xFF`, so the Wi-Fi settings, the slot records and any settings the apps keep in NVS are erased. After Wi-Fi is set again, the App Manager matches the slots to the store and their records come back. Each version uploaded to M5Burner is reviewed by M5Stack before it is public.
+M5Burner's browser flashing (Chrome or Edge) writes the file at `0x0` and offers **Erase whole flash before burning**: keep it on for the first install. For a later menu update turn it off: the file ends before `ota_1`, so the apps in the slots, NVS (Wi-Fi settings, slot records and what the apps saved) and `storage` stay. Each version uploaded to M5Burner is reviewed by M5Stack before it is public.
 
 A new user then: writes the menu with M5Burner, sets Wi-Fi in the launcher's setup page, and installs apps from **Apps**.
 
@@ -317,6 +319,7 @@ An app is any ESP-IDF or Arduino-ESP32 program for the StopWatch. Three things m
 - **Modes (optional).** An app with several launch entries reads NVS namespace `launch`, key `mode` (u8) at boot; a missing key means mode 0.
 - **Do not upload it with `pio run -t upload`.** That writes the bootloader, the partition table and the app at the first app partition, which is `ota_0`: the menu is overwritten. Publish it and install it from the watch, or write it to a slot's offset with esptool.
 - **Use the same partition table** (`board_build.partitions` = a copy of `menu/partitions.csv`). Programs read the table from flash at run time, so a different table in the build does not break the slot, but code that looks up partitions by name (FAT `storage`, NVS) expects these ones. The `storage` FAT partition is shared by every program.
+- **NVS is for settings.** It is shared with the menu and the other apps (64 KiB in all), and an app that fills it stops the menu from saving Wi-Fi settings and slot records. Keep logs, histories and other data that grows in files on `storage`, and use a namespace of your own (at most 15 characters).
 
 Sizes measured with the same platform (pioarduino 55.03.312, Arduino, M5Unified, ArduinoJson):
 
@@ -332,16 +335,18 @@ PlatformIO's size check uses the first app partition (5 MiB), so it does not war
 
 ## Moving an existing watch to this layout
 
-The partition table changes, so this is done once over USB. NVS (Wi-Fi settings, BLE bonds) keeps its place and is kept; the `storage` FAT partition moves and is formatted again (badge images are lost).
+The partition table changes, so this is done once over USB. NVS moves, so the Wi-Fi settings, BLE bonds and everything else saved in it start empty (set Wi-Fi again in the setup page); the `storage` FAT partition moves and is formatted again (badge images are lost).
 
 ```sh
 # optional: back up the whole flash first
 uvx esptool --chip esp32s3 --port <PORT> read-flash 0 0x1000000 backup.bin
-# erase the slots and storage (0x520000 to 0xff0000)
+# erase the slots, nvs and storage (0x520000 to 0xff0000)
 uvx esptool --chip esp32s3 --port <PORT> erase-region 0x520000 0xad0000
 # bootloader, partition table, otadata (boot = ota_0) and the menu
 pio run -d menu -t upload --upload-port <PORT>
 ```
+
+A watch that already has the slots of this layout but NVS at `0x9000` (menus before NVS moved) keeps its apps: erase only the new NVS and `storage` (`erase-region 0xd20000 0x2d0000`) before the upload. The slot records come back when the app list is loaded.
 
 Then install apps from **Apps**, or write one to `ota_1` directly:
 

@@ -3,7 +3,7 @@
 This folder is the upstream [M5StopWatch-UserDemo](https://github.com/m5stack/M5StopWatch-UserDemo) (MIT, see `LICENSE`) with these changes. The upstream README follows below.
 
 - Removed `.github/` (upstream's own workflows).
-- Changed `partitions.csv`: `ota_0` 5 MiB (this menu), app slots `ota_1` 4 MiB, `ota_2` and `ota_3` 2 MiB, `storage` 2.8 MiB at `0xd20000` (see `../docs/spec/app-manager.md`).
+- Changed `partitions.csv`: `ota_0` 5 MiB (this menu), app slots `ota_1` 4 MiB, `ota_2` and `ota_3` 2 MiB, `nvs` 64 KiB at `0xd20000` (upstream: 16 KiB at `0x9000`, which a menu update through M5Burner erases), `storage` 2.75 MiB at `0xd30000` (see `../docs/spec/app-manager.md`).
 - Added the App Manager (`main/apps/app_manager/`, launcher entry `Apps`) and the slot code `main/apps/common/app_slots/`: installs, updates, reinstalls and deletes apps in the slots from the app store (`../appstore/`). See `../docs/spec/app-manager.md`.
 - Added launcher entries for the apps in the slots (`main/apps/app_slot/`), installed in `main/main.cpp`: up to four per slot, one per launch entry of the app. Opening one writes the mode to NVS (namespace `launch`, key `mode`) and boots the slot. `main/apps/app_launcher/app_launcher.cpp` leaves out entries without a name (empty slots, unused entries).
 - Added `scripts/env_config.py`, a PlatformIO pre-script that writes `main/apps/common/app_slots/appstore_config.h` from `APPSTORE_URL` and `APPSTORE_TOKEN` in the repository's `.env` and the store's public keys (`../appstore/store_keys.pem`).

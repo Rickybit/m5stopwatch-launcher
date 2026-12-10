@@ -1,14 +1,16 @@
 # ESP-IDF Partition Table
 # ota_0 holds the launcher menu. ota_1 to ota_3 are app slots that the menu's
-# App Manager fills over Wi-Fi (docs/spec/app-manager.md). nvs, otadata and
-# phy_init keep the offsets of M5Stack's original table, so settings survive.
+# App Manager fills over Wi-Fi (docs/spec/app-manager.md). otadata and phy_init
+# keep the offsets of M5Stack's original table. nvs is 64 KiB after the slots,
+# beyond the end of the file M5Burner writes from 0x0, so updating the menu
+# through M5Burner keeps the Wi-Fi settings and what the apps saved.
 # Name,   Type, SubType,  Offset,    Size,
-nvs,      data, nvs,      0x9000,    0x4000,
 otadata,  data, ota,      0xd000,    0x2000,
 phy_init, data, phy,      0xf000,    0x1000,
 ota_0,    app,  ota_0,    0x20000,   0x500000,
 ota_1,    app,  ota_1,    0x520000,  0x400000,
 ota_2,    app,  ota_2,    0x920000,  0x200000,
 ota_3,    app,  ota_3,    0xb20000,  0x200000,
-storage,  data, fat,      0xd20000,  0x2d0000,
+nvs,      data, nvs,      0xd20000,  0x10000,
+storage,  data, fat,      0xd30000,  0x2c0000,
 coredump, data, coredump, 0xff0000,  0x10000,
