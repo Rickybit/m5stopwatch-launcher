@@ -248,15 +248,15 @@ public:
         _title_label->setText("Wi-Fi");
         _title_label->setTextFont(&MontserratSemiBold26);
         _title_label->setTextColor(lv_color_hex(0xFFFFFF));
-        _title_label->align(LV_ALIGN_TOP_MID, 0, 52);
+        _title_label->align(LV_ALIGN_TOP_MID, 0, 46);
 
         _row = std::make_unique<Container>(_panel->get());
-        _row->setSize(374, 119);
-        _row->align(LV_ALIGN_TOP_MID, 0, 100);
+        _row->setSize(340, 72);
+        _row->align(LV_ALIGN_TOP_MID, 0, 86);
         _row->setBgColor(lv_color_hex(0x4C4C4C));
         _row->setBorderWidth(0);
         _row->setShadowWidth(0);
-        _row->setRadius(60);
+        _row->setRadius(36);
         _row->setPaddingAll(0);
         _row->setBgOpa(LV_OPA_TRANSP);
 
@@ -295,7 +295,20 @@ public:
         _status_label->setWidth(360);
         _status_label->setTextAlign(LV_TEXT_ALIGN_CENTER);
         _status_label->setLongMode(LV_LABEL_LONG_MODE_WRAP);
-        _status_label->align(LV_ALIGN_CENTER, 0, 30);
+        _status_label->align(LV_ALIGN_CENTER, 0, -22);
+
+        _setup_button = std::make_unique<Button>(_panel->get());
+        _setup_button->align(LV_ALIGN_CENTER, 0, 62);
+        _setup_button->setSize(220, 56);
+        _setup_button->setRadius(28);
+        _setup_button->setBorderWidth(0);
+        _setup_button->setShadowWidth(0);
+        _setup_button->setBgColor(lv_color_hex(0x4C4C4C));
+        _setup_button->label().setText("Setup AP");
+        _setup_button->label().setTextFont(&lv_font_montserrat_22);
+        _setup_button->label().setTextColor(lv_color_hex(0xFFFFFF));
+        _setup_button->label().align(LV_ALIGN_CENTER, 0, 0);
+        _setup_button->onClick().connect([this]() { _setup_ap_requested = true; });
 
         _ok_button = std::make_unique<Button>(_panel->get());
         _ok_button->align(LV_ALIGN_CENTER, 0, 175);
@@ -330,6 +343,13 @@ public:
         return requested;
     }
 
+    bool consumeSetupApRequested()
+    {
+        bool requested      = _setup_ap_requested;
+        _setup_ap_requested = false;
+        return requested;
+    }
+
     void updateStatus(const Hal::WifiStatus& status)
     {
         if (_switch_widget) {
@@ -343,6 +363,13 @@ public:
         }
 
         _status_label->setText(buildStatusText(status));
+        if (_setup_button) {
+            if (status.mode == Hal::WifiMode::BadgeAp) {
+                _setup_button->addFlag(LV_OBJ_FLAG_HIDDEN);
+            } else {
+                _setup_button->removeFlag(LV_OBJ_FLAG_HIDDEN);
+            }
+        }
 
         if (status.mode == Hal::WifiMode::ConfigAp && !status.apSsid.empty()) {
             showSetupAp(status.apSsid);
@@ -461,6 +488,7 @@ private:
     std::unique_ptr<Label> _switch_label;
     std::unique_ptr<Switch> _switch_widget;
     std::unique_ptr<Label> _status_label;
+    std::unique_ptr<Button> _setup_button;
     std::unique_ptr<Button> _ok_button;
     // declared after _panel: the children are destroyed before the panel that holds them
     std::unique_ptr<Container> _ap_panel;
@@ -470,10 +498,11 @@ private:
     std::unique_ptr<Button> _ap_off_button;
     std::unique_ptr<Button> _ap_ok_button;
     std::string _ap_ssid;
-    bool _syncing_switch = false;
-    bool _pending_enabled = false;
-    bool _has_pending = false;
-    bool _done_requested = false;
+    bool _syncing_switch    = false;
+    bool _pending_enabled   = false;
+    bool _has_pending       = false;
+    bool _setup_ap_requested = false;
+    bool _done_requested    = false;
 };
 
 }  // namespace setup_workers
@@ -570,11 +599,18 @@ void WifiWorker::update()
             GetHAL().setWifiEnabled(enabled, true);
         }
 
+        if (_view->consumeSetupApRequested()) {
+            GetHAL().startWifiConfigAp();
+        }
+
         const auto status = GetHAL().getWifiStatus();
         _view->updateStatus(status);
         _last_status = status;
 
         if (_view->consumeDoneRequested()) {
+            if (status.mode == Hal::WifiMode::ConfigAp) {
+                GetHAL().stopWifiConfigAp();
+            }
             _is_done = true;
         }
     }

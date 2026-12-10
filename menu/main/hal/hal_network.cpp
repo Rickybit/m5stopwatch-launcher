@@ -131,6 +131,41 @@ public:
         }
     }
 
+    void open_config_ap()
+    {
+        bool need_save_enabled = false;
+        {
+            std::lock_guard<std::recursive_mutex> lock(_mutex);
+            if (_badge_active) {
+                return;
+            }
+            if (!_wifi_enabled) {
+                _wifi_enabled     = true;
+                _status.enabled   = true;
+                need_save_enabled = true;
+            }
+            _restart_station_requested = false;
+        }
+        if (need_save_enabled) {
+            Settings settings(_settings_namespace, true);
+            settings.SetBool(_wifi_enabled_key, true);
+        }
+        start_config_ap("Setup AP");
+    }
+
+    void close_config_ap()
+    {
+        {
+            std::lock_guard<std::recursive_mutex> lock(_mutex);
+            if (_badge_active || !_wifi_enabled || _status.mode != Hal::WifiMode::ConfigAp) {
+                return;
+            }
+        }
+        if (has_saved_credentials()) {
+            start_station_or_config_ap("Connecting");
+        }
+    }
+
     bool is_enabled(bool load_from_settings)
     {
         if (load_from_settings) {
@@ -472,6 +507,16 @@ bool Hal::isWifiEnabled(bool loadFromSettings)
 Hal::WifiStatus Hal::getWifiStatus()
 {
     return get_network_controller().status();
+}
+
+void Hal::startWifiConfigAp()
+{
+    get_network_controller().open_config_ap();
+}
+
+void Hal::stopWifiConfigAp()
+{
+    get_network_controller().close_config_ap();
 }
 
 void Hal::wifi_enter_badge_ap()
