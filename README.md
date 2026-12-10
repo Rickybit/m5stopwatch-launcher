@@ -60,5 +60,5 @@ A LAN store (`server.py serve`, for example on a home server) and the HTTP API: 
 ## Credits and license
 
 - `menu/` is [M5StopWatch-UserDemo](https://github.com/m5stack/M5StopWatch-UserDemo) by M5Stack (MIT, `menu/LICENSE`); the changes are listed in [menu/README.md](menu/README.md).
-- This project grew out of a fork of [n-yokomachi/m5-stopwatch-avatar](https://github.com/n-yokomachi/m5-stopwatch-avatar) (MIT), a voice chat avatar for the StopWatch that brought the launcher menu into one repository with the avatar. The App Manager and the store were written in that fork.
+- Inspired by [n-yokomachi/m5-stopwatch-avatar](https://github.com/n-yokomachi/m5-stopwatch-avatar) (MIT), a voice chat avatar for the StopWatch; parts of its menu code are still in `menu/`.
 - Everything else: MIT License (`LICENSE`). Components and fonts in the menu image: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

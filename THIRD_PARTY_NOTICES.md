@@ -9,7 +9,7 @@ The menu image (`menu/`, and the file uploaded to M5Burner) contains code from t
 | `menu/` | [M5StopWatch-UserDemo](https://github.com/m5stack/M5StopWatch-UserDemo), M5Stack Technology CO LTD | MIT, `menu/LICENSE` |
 | `menu/main/apps/app_fluidbox/` | FluidBox, adapted from [V4C38/esp32-fluidbox](https://github.com/V4C38/esp32-fluidbox) | MIT, `menu/main/apps/app_fluidbox/THIRD_PARTY_NOTICES.md` |
 | `menu/main/assets/fonts/` | Commissioner, Montserrat and Maple Mono, converted to LVGL bitmaps | SIL Open Font License 1.1 |
-| launcher integration, App Manager, app store | [n-yokomachi/m5-stopwatch-avatar](https://github.com/n-yokomachi/m5-stopwatch-avatar) and this project | MIT, `LICENSE` |
+| parts of `menu/` (`scripts/env_config.py`, `tools/make_icon.py`, the avatar icon) | [n-yokomachi/m5-stopwatch-avatar](https://github.com/n-yokomachi/m5-stopwatch-avatar) | MIT, `LICENSE` |
 
 ## Downloaded by the build
 
