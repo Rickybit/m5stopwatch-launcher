@@ -5,21 +5,36 @@
 
 std::vector<AppSlotEntry*> AppSlotEntry::_entries;
 
+namespace {
+
+/* Built-in entry icons by key (catalog "icon", publish.py --entry NAME=MODE:ICON). */
+struct BuiltinIcon {
+    const char* key;
+    const void* image;
+};
+
+const BuiltinIcon _builtin_icons[] = {
+    {"avatar", &icon_avatar},
+    {"mac_pad", &icon_mac_pad},
+};
+
+}  // namespace
+
 const void* AppSlotEntry::iconFor(const std::string& key)
 {
-    if (key == "avatar") {
-        return &icon_avatar;
-    }
-    if (key == "mac_pad") {
-        return &icon_mac_pad;
+    for (const auto& icon : _builtin_icons) {
+        if (key == icon.key) {
+            return icon.image;
+        }
     }
     return &icon_app_slot;
 }
 
-AppSlotEntry::AppSlotEntry(int slotIndex, int entryIndex) : _slot_index(slotIndex), _entry_index(entryIndex)
+AppSlotEntry::AppSlotEntry(const app_slots::Slot& slot, int entryIndex)
+    : _slot_index(slot.index), _entry_index(entryIndex)
 {
     _entries.push_back(this);
-    refresh();
+    apply(&slot);
 }
 
 AppSlotEntry::~AppSlotEntry()
@@ -27,12 +42,11 @@ AppSlotEntry::~AppSlotEntry()
     _entries.erase(std::remove(_entries.begin(), _entries.end(), this), _entries.end());
 }
 
-void AppSlotEntry::refresh()
+void AppSlotEntry::apply(const app_slots::Slot* slot)
 {
-    app_slots::Slot slot;
     std::vector<app_slots::Entry> entries;
-    if (app_slots::get(_slot_index, slot)) {
-        entries = slot.launchEntries();
+    if (slot != nullptr) {
+        entries = slot->launchEntries();
     }
     if (_entry_index < static_cast<int>(entries.size())) {
         const auto& entry = entries[_entry_index];
@@ -47,10 +61,20 @@ void AppSlotEntry::refresh()
     }
 }
 
+void AppSlotEntry::refresh()
+{
+    app_slots::Slot slot;
+    apply(app_slots::get(_slot_index, slot) ? &slot : nullptr);
+}
+
 void AppSlotEntry::refreshAll()
 {
+    // One read of the slots (partitions and NVS records) for all entries, not one per entry.
+    const auto slots = app_slots::list();
     for (auto* entry : _entries) {
-        entry->refresh();
+        auto it = std::find_if(slots.begin(), slots.end(),
+                               [entry](const app_slots::Slot& s) { return s.index == entry->_slot_index; });
+        entry->apply(it != slots.end() ? &*it : nullptr);
     }
 }
 

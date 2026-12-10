@@ -126,7 +126,7 @@ void Hal::setTimezone(std::string_view tz)
 std::string Hal::getTimezone()
 {
     // The RTC and the system clock hold UTC (SNTP sets them); the time zone only changes
-    // what is shown. Nothing in the menu sets "tz", so this default is the watch's zone.
+    // what is shown. Settings > Time & Date > Timezone sets "tz"; until then it is JST.
     Settings settings("system", false);
     return settings.GetString("tz", "JST-9");
 }

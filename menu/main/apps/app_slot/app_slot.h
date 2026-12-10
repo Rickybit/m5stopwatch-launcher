@@ -16,14 +16,17 @@ class AppSlotEntry : public mooncake::AppAbility {
 public:
     static constexpr int MaxEntries = app_slots::MaxEntries;
 
-    AppSlotEntry(int slotIndex, int entryIndex);
+    /* `slot` is the slot as read at boot (app_slots::list()), so that building the
+     * entries reads each slot once. */
+    AppSlotEntry(const app_slots::Slot& slot, int entryIndex);
     ~AppSlotEntry() override;
 
     void onCreate() override;
     void onOpen() override;
 
-    /* Re-reads the slot (after an install or delete). */
+    /* Re-reads this entry's slot. */
     void refresh();
+    /* Re-reads all slots once and updates every entry (after an install or delete). */
     static void refreshAll();
 
     /* Launcher icon for an entry's icon key. */
@@ -34,4 +37,7 @@ private:
     int _entry_index;
     uint8_t _mode = 0;
     static std::vector<AppSlotEntry*> _entries;
+
+    /* Shows the entry's launch entry of `slot`, or hides it (nullptr: no such slot). */
+    void apply(const app_slots::Slot* slot);
 };

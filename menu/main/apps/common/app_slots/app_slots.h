@@ -2,9 +2,13 @@
  * App slots: the OTA partitions after ota_0 (this menu) hold separately built programs.
  *
  * The App Manager downloads images from the app store (appstore/server.py) into a
- * slot, checks the SHA-256 while it writes, and keeps a short record of what is in
- * each slot in NVS. Opening a slot sets it as the boot partition and restarts.
- * See docs/spec/app-manager.md.
+ * slot, checks their SHA-256 before (PSRAM staging) or while (streaming) it writes, and
+ * keeps a short record of what is in each slot in NVS. Opening a slot sets it as the boot
+ * partition and restarts. See docs/spec/app-manager.md.
+ *
+ * The code is split by job: app_slots.cpp (slots, launch, delete), app_slots_store.cpp
+ * (store URL, NVS records), app_slots_http.cpp (HTTP, catalog signature),
+ * app_slots_catalog.cpp (app list) and app_slots_install.cpp (jobs, install).
  */
 #pragma once
 #include <esp_partition.h>
@@ -102,9 +106,14 @@ bool remove(int index, std::string& error);
 struct JobState {
     enum Kind { None, Catalog, Install };
     enum Status { Idle, Running, Done, Failed };
+    /* The step of an install: `done` counts the bytes of the step named in `message`
+     * ("Downloading" into PSRAM, then "Writing ota_1"; "Writing ota_1" alone when the
+     * image is streamed straight into the slot). */
+    enum Step { Connecting, Downloading, Writing };
     Kind kind       = None;
     Status status   = Idle;
-    uint32_t done   = 0;  // bytes written (install)
+    Step step       = Connecting;
+    uint32_t done   = 0;  // bytes of the current step (install)
     uint32_t total  = 0;  // image size (install)
     int slot        = 0;
     std::string message;  // what is happening, or the error
@@ -118,6 +127,8 @@ JobState jobState();
 /* The catalog from the last finished catalog job. */
 std::vector<CatalogApp> catalog();
 bool hasCatalog();
+/* Copies one app of that catalog into `out`; false when it has no app `id`. */
+bool findCatalogApp(const std::string& id, CatalogApp& out);
 /* Back to Idle after a Done or Failed job has been shown. */
 void clearJob();
 

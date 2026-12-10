@@ -55,7 +55,9 @@ private:
     bool _watching_job = false;
     std::string _shown_progress;  // install text on screen, so it is redrawn only when it changes
 
-    void go(Action action);
+    /* A menu item whose action runs after the menu's update(), as the action may replace
+     * the menu: _menu must not be destroyed inside _menu->update(). */
+    view::SelectMenuPage::MenuItem item(std::string label, Action action);
     void clear_pages();
     void show_menu(std::vector<view::SelectMenuPage::MenuSection> sections, Action back);
     void show_info(const std::string& title, const std::string& text, Action onTap);

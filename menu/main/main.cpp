@@ -35,7 +35,7 @@ extern "C" void app_main(void)
     // per slot, one per launch entry of the app. Entries without an app are hidden.
     for (const auto& slot : app_slots::list()) {
         for (int entry = 0; entry < AppSlotEntry::MaxEntries; ++entry) {
-            GetMooncake().installApp(std::make_unique<AppSlotEntry>(slot.index, entry));
+            GetMooncake().installApp(std::make_unique<AppSlotEntry>(slot, entry));
         }
     }
     GetMooncake().installApp(std::make_unique<AppManager>());

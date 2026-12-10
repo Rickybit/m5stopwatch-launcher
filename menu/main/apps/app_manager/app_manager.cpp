@@ -19,17 +19,6 @@ std::string mb(uint32_t bytes)
     return fmt::format("{:.1f} MB", bytes / 1048576.0);
 }
 
-bool find_app(const std::string& id, app_slots::CatalogApp& out)
-{
-    for (auto& app : app_slots::catalog()) {
-        if (app.id == id) {
-            out = std::move(app);
-            return true;
-        }
-    }
-    return false;
-}
-
 std::string slot_line(const app_slots::Slot& slot)
 {
     if (!slot.hasImage) {
@@ -78,8 +67,14 @@ view::InfoPage::InfoPage(const std::string& title, const std::string& text, bool
     _text->setTextColor(lv_color_hex(0xBFBFBF));
     _text->setTextAlign(LV_TEXT_ALIGN_CENTER);
     _text->setWidth(340);
-    _text->align(LV_ALIGN_CENTER, 0, showBar ? 50 : 20);
     _text->setText(text);
+    if (_bar) {
+        // Under the bar, top fixed: a second line of progress grows downwards, so the
+        // first one does not jump when it is added.
+        lv_obj_align_to(_text->get(), _bar->get(), LV_ALIGN_OUT_BOTTOM_MID, 0, 24);
+    } else {
+        _text->align(LV_ALIGN_CENTER, 0, 20);
+    }
 }
 
 void view::InfoPage::setText(const std::string& text)
@@ -170,9 +165,10 @@ void AppManager::onClose()
 }
 
 /* ---------------------------------------------------------------- Pages ---- */
-void AppManager::go(Action action)
+MenuItem AppManager::item(std::string label, Action action)
 {
-    _pending = std::move(action);
+    // The tap only queues the action; onRunning() runs it after _menu->update() returns.
+    return {std::move(label), [this, action = std::move(action)]() { _pending = action; }};
 }
 
 void AppManager::clear_pages()
@@ -202,24 +198,19 @@ void AppManager::show_home()
     std::vector<MenuItem> slot_items;
     for (const auto& slot : app_slots::list()) {
         int index = slot.index;
-        slot_items.push_back({slot_line(slot), [this, index]() { go([this, index]() { show_slot(index); }); }});
+        slot_items.push_back(item(slot_line(slot), [this, index]() { show_slot(index); }));
     }
 
     std::vector<MenuItem> store_items;
     if (app_slots::isStoreConfigured()) {
-        store_items.push_back({"Browse apps", [this]() { go([this]() { show_store(0); }); }});
-        store_items.push_back({"Reload list", [this]() {
-                                   go([this]() {
-                                       with_catalog(nullptr);  // nullptr: force a reload, then come home
-                                   });
-                               }});
+        store_items.push_back(item("Browse apps", [this]() { show_store(0); }));
+        // nullptr: force a reload, then come home
+        store_items.push_back(item("Reload list", [this]() { with_catalog(nullptr); }));
     } else {
-        store_items.push_back({"Store not set", [this]() {
-                                   go([this]() {
-                                       show_info("No store", "Wi-Fi setup page > Advanced > Custom OTA URL: the store address.",
-                                                 [this]() { show_home(); });
-                                   });
-                               }});
+        store_items.push_back(item("Store not set", [this]() {
+            show_info("No store", "Wi-Fi setup page > Advanced > Custom OTA URL: the store address.",
+                      [this]() { show_home(); });
+        }));
     }
 
     show_menu({{"App slots", slot_items}, {"Store", store_items}}, nullptr);
@@ -237,47 +228,40 @@ void AppManager::show_slot(int index)
     if (slot.hasImage) {
         for (const auto& entry : slot.launchEntries()) {
             uint8_t mode = entry.mode;
-            items.push_back({"Open " + entry.name, [this, index, mode]() {
-                                 go([this, index, mode]() {
-                                     std::string error;
-                                     app_slots::launch(index, mode, error);  // restarts on success
-                                     show_info("Cannot open", error, [this, index]() { show_slot(index); });
-                                 });
-                             }});
+            items.push_back(item("Open " + entry.name, [this, index, mode]() {
+                std::string error;
+                app_slots::launch(index, mode, error);  // restarts on success
+                show_info("Cannot open", error, [this, index]() { show_slot(index); });
+            }));
         }
         if (slot.hasMeta) {
             app_slots::CatalogApp app;
-            if (app_slots::hasCatalog() && find_app(slot.meta.id, app) && app.latest != slot.meta.version) {
+            if (app_slots::findCatalogApp(slot.meta.id, app) && app.latest != slot.meta.version) {
                 std::string id = app.id, latest = app.latest;
-                items.push_back({"Update to " + latest, [this, id, latest, index]() {
-                                     go([this, id, latest, index]() { start_install(id, latest, index); });
-                                 }});
+                items.push_back(
+                    item("Update to " + latest, [this, id, latest, index]() { start_install(id, latest, index); }));
             }
-            items.push_back({"Reinstall " + slot.meta.version, [this, index]() {
-                                 go([this, index]() {
-                                     if (!require_wifi([this, index]() { show_slot(index); })) {
-                                         return;
-                                     }
-                                     if (!app_slots::startReinstallJob(index)) {
-                                         show_info("Busy", "Another download is running.",
-                                                   [this, index]() { show_slot(index); });
-                                         return;
-                                     }
-                                     app_slots::Slot s;
-                                     app_slots::get(index, s);
-                                     watch_install("Installing " + s.displayName());
-                                 });
-                             }});
+            std::string name = slot.displayName();
+            items.push_back(item("Reinstall " + slot.meta.version, [this, index, name]() {
+                if (!require_wifi([this, index]() { show_slot(index); })) {
+                    return;
+                }
+                if (!app_slots::startReinstallJob(index)) {
+                    show_info("Busy", "Another download is running.", [this, index]() { show_slot(index); });
+                    return;
+                }
+                watch_install("Installing " + name);
+            }));
             std::string id = slot.meta.id;
-            items.push_back({"Other versions", [this, id, index]() {
-                                 go([this, id, index]() { with_catalog([this, id, index]() { show_app(id, index); }); });
-                             }});
+            items.push_back(item("Other versions", [this, id, index]() {
+                with_catalog([this, id, index]() { show_app(id, index); });
+            }));
         }
-        items.push_back({"Delete", [this, index]() { go([this, index]() { confirm_delete(index); }); }});
+        items.push_back(item("Delete", [this, index]() { confirm_delete(index); }));
     } else {
-        items.push_back({"Install an app", [this, index]() { go([this, index]() { show_store(index); }); }});
+        items.push_back(item("Install an app", [this, index]() { show_store(index); }));
     }
-    items.push_back({"Back", [this]() { go([this]() { show_home(); }); }});
+    items.push_back(item("Back", [this]() { show_home(); }));
 
     show_menu({{fmt::format("Slot {} - {}", index, mb(slot.capacity)), items}}, [this]() { show_home(); });
 }
@@ -294,9 +278,8 @@ void AppManager::show_store(int targetSlot)
         std::vector<MenuItem> items;
         for (const auto& app : apps) {
             std::string id = app.id;
-            items.push_back({fmt::format("{} {}", app.name, app.latest), [this, id, targetSlot]() {
-                                 go([this, id, targetSlot]() { show_app(id, targetSlot); });
-                             }});
+            items.push_back(item(fmt::format("{} {}", app.name, app.latest),
+                                 [this, id, targetSlot]() { show_app(id, targetSlot); }));
         }
         Action back = [this, targetSlot]() {
             if (targetSlot > 0) {
@@ -305,7 +288,7 @@ void AppManager::show_store(int targetSlot)
                 show_home();
             }
         };
-        items.push_back({"Back", [this, back]() { go(back); }});
+        items.push_back(item("Back", back));
         std::string title = targetSlot > 0 ? fmt::format("Install in slot {}", targetSlot) : "Store";
         show_menu({{title, items}}, back);
     });
@@ -314,7 +297,7 @@ void AppManager::show_store(int targetSlot)
 void AppManager::show_app(const std::string& appId, int targetSlot)
 {
     app_slots::CatalogApp app;
-    if (!find_app(appId, app)) {
+    if (!app_slots::findCatalogApp(appId, app)) {
         show_info("Not on the store", appId + " is no longer on the store.", [this]() { show_home(); });
         return;
     }
@@ -330,24 +313,22 @@ void AppManager::show_app(const std::string& appId, int targetSlot)
             }
         }
         std::string version = ver.version;
-        items.push_back({label, [this, appId, version, targetSlot]() {
-                             go([this, appId, version, targetSlot]() {
-                                 if (targetSlot > 0) {
-                                     confirm_install(appId, version, targetSlot, targetSlot);
-                                 } else {
-                                     show_choose_slot(appId, version);
-                                 }
-                             });
-                         }});
+        items.push_back(item(label, [this, appId, version, targetSlot]() {
+            if (targetSlot > 0) {
+                confirm_install(appId, version, targetSlot, targetSlot);
+            } else {
+                show_choose_slot(appId, version);
+            }
+        }));
     }
-    items.push_back({"Back", [this, targetSlot]() { go([this, targetSlot]() { show_store(targetSlot); }); }});
+    items.push_back(item("Back", [this, targetSlot]() { show_store(targetSlot); }));
     show_menu({{app.name, items}}, [this, targetSlot]() { show_store(targetSlot); });
 }
 
 void AppManager::show_choose_slot(const std::string& appId, const std::string& version)
 {
     app_slots::CatalogApp app;
-    if (!find_app(appId, app) || app.find(version) == nullptr) {
+    if (!app_slots::findCatalogApp(appId, app) || app.find(version) == nullptr) {
         show_home();
         return;
     }
@@ -365,16 +346,15 @@ void AppManager::show_choose_slot(const std::string& appId, const std::string& v
             continue;
         }
         int index = s.index;
-        items.push_back({slot_line(s), [this, appId, version, index]() {
-                             go([this, appId, version, index]() { confirm_install(appId, version, index, 0); });
-                         }});
+        items.push_back(
+            item(slot_line(s), [this, appId, version, index]() { confirm_install(appId, version, index, 0); }));
     }
     if (items.empty()) {
         show_info("Too big", fmt::format("{} {} needs {}; no slot is that large.", app.name, version, mb(size)),
                   [this, appId]() { show_app(appId, 0); });
         return;
     }
-    items.push_back({"Cancel", [this, appId]() { go([this, appId]() { show_app(appId, 0); }); }});
+    items.push_back(item("Cancel", [this, appId]() { show_app(appId, 0); }));
     show_menu({{"Replace which app?", items}}, [this, appId]() { show_app(appId, 0); });
 }
 
@@ -382,7 +362,7 @@ void AppManager::confirm_install(const std::string& appId, const std::string& ve
 {
     app_slots::CatalogApp app;
     app_slots::Slot slot;
-    if (!find_app(appId, app) || app.find(version) == nullptr || !app_slots::get(slotIndex, slot)) {
+    if (!app_slots::findCatalogApp(appId, app) || app.find(version) == nullptr || !app_slots::get(slotIndex, slot)) {
         show_home();
         return;
     }
@@ -399,11 +379,10 @@ void AppManager::confirm_install(const std::string& appId, const std::string& ve
         return;
     }
     std::vector<MenuItem> items = {
-        {fmt::format("Replace with {} {}", app.name, version),
-         [this, appId, version, slotIndex]() {
-             go([this, appId, version, slotIndex]() { start_install(appId, version, slotIndex); });
-         }},
-        {"Cancel", [this, appId, targetSlot]() { go([this, appId, targetSlot]() { show_app(appId, targetSlot); }); }},
+        item(fmt::format("Replace with {} {}", app.name, version),
+             [this, appId, version, slotIndex]() { start_install(appId, version, slotIndex); }),
+        // Back to the versions of the store page it came from (targetSlot kept).
+        item("Cancel", [this, appId, targetSlot]() { show_app(appId, targetSlot); }),
     };
     show_menu({{fmt::format("Replace {}?", slot.displayName()), items}},
               [this, appId, targetSlot]() { show_app(appId, targetSlot); });
@@ -417,9 +396,8 @@ void AppManager::confirm_delete(int index)
         return;
     }
     std::vector<MenuItem> items = {
-        {fmt::format("Delete from slot {}", index),
-         [this, index]() {
-             go([this, index]() {
+        item(fmt::format("Delete from slot {}", index),
+             [this, index]() {
                  std::string error;
                  if (!app_slots::remove(index, error)) {
                      show_info("Cannot delete", error, [this, index]() { show_slot(index); });
@@ -427,9 +405,8 @@ void AppManager::confirm_delete(int index)
                  }
                  AppSlotEntry::refreshAll();
                  show_home();
-             });
-         }},
-        {"Cancel", [this, index]() { go([this, index]() { show_slot(index); }); }},
+             }),
+        item("Cancel", [this, index]() { show_slot(index); }),
     };
     show_menu({{fmt::format("Delete {}?", slot.displayName()), items}}, [this, index]() { show_slot(index); });
 }
@@ -443,15 +420,13 @@ bool AppManager::require_wifi(Action retry)
     }
     std::vector<MenuItem> items;
     if (!status.enabled) {
-        items.push_back({"Turn on Wi-Fi", [this, retry]() {
-                             go([this, retry]() {
-                                 GetHAL().setWifiEnabled(true, true);
-                                 show_info("Wi-Fi", "Connecting. Tap to try again.", retry);
-                             });
-                         }});
+        items.push_back(item("Turn on Wi-Fi", [this, retry]() {
+            GetHAL().setWifiEnabled(true, true);
+            show_info("Wi-Fi", "Connecting. Tap to try again.", retry);
+        }));
     }
-    items.push_back({"Try again", [this, retry]() { go(retry); }});
-    items.push_back({"Back", [this]() { go([this]() { show_home(); }); }});
+    items.push_back(item("Try again", retry));
+    items.push_back(item("Back", [this]() { show_home(); }));
     std::string title = status.enabled ? "Wi-Fi: " + (status.message.empty() ? "not connected" : status.message)
                                        : std::string("Wi-Fi is off");
     show_menu({{title, items}}, [this]() { show_home(); });
@@ -501,7 +476,7 @@ void AppManager::start_install(const std::string& appId, const std::string& vers
     }
     app_slots::CatalogApp app;
     const app_slots::CatalogVersion* ver = nullptr;
-    if (!find_app(appId, app) || (ver = app.find(version)) == nullptr) {
+    if (!app_slots::findCatalogApp(appId, app) || (ver = app.find(version)) == nullptr) {
         show_home();
         return;
     }
@@ -527,12 +502,16 @@ void AppManager::watch_job()
     auto job = app_slots::jobState();
     if (job.status == app_slots::JobState::Running) {
         if (job.kind == app_slots::JobState::Install && _info && job.total > 0) {
-            // "Connecting", then "Writing ota_1", then the kilobytes written.
-            std::string text = job.done == 0 ? job.message
-                                             : fmt::format("{} / {} KB", job.done / 1024, job.total / 1024);
+            // "Connecting", then "Downloading" and "Writing ota_1" (or "Writing ota_1" alone
+            // when the image is streamed), each with the kilobytes of that step under it.
+            // The step's name, its bytes and the bar come from the same snapshot, so a new
+            // step never shows the old step's count.
+            bool counting    = job.step != app_slots::JobState::Connecting;
+            std::string text = counting ? fmt::format("{}\n{} / {} KB", job.message, job.done / 1024, job.total / 1024)
+                                        : job.message;
             if (text != _shown_progress) {
                 _shown_progress = text;
-                _info->setProgress(static_cast<int>(static_cast<uint64_t>(job.done) * 100 / job.total));
+                _info->setProgress(counting ? static_cast<int>(static_cast<uint64_t>(job.done) * 100 / job.total) : 0);
                 _info->setText(text);
             }
         }
@@ -571,14 +550,12 @@ void AppManager::finish_job()
     std::vector<MenuItem> items;
     for (const auto& entry : slot.launchEntries()) {
         uint8_t mode = entry.mode;
-        items.push_back({"Open " + entry.name, [this, index, mode]() {
-                             go([this, index, mode]() {
-                                 std::string error;
-                                 app_slots::launch(index, mode, error);
-                                 show_info("Cannot open", error, [this]() { show_home(); });
-                             });
-                         }});
+        items.push_back(item("Open " + entry.name, [this, index, mode]() {
+            std::string error;
+            app_slots::launch(index, mode, error);  // restarts on success
+            show_info("Cannot open", error, [this]() { show_home(); });
+        }));
     }
-    items.push_back({"Done", [this]() { go([this]() { show_home(); }); }});
+    items.push_back(item("Done", [this]() { show_home(); }));
     show_menu({{fmt::format("Installed in slot {}", index), items}}, [this]() { show_home(); });
 }

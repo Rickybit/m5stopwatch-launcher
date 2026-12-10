@@ -52,7 +52,7 @@ Entry icons are built in: `avatar` (the eyes), `mac_pad`, and a tile with a down
 | Slot | `Open <entry>` for each launch entry, `Update to <latest>` (when the store has a newer version), `Reinstall <version>`, `Other versions`, `Delete`; an empty slot shows `Install an app` |
 | Store | one line per app with its latest version |
 | App | its versions (newest first, at most 10) with size; `(in N)` marks the version installed in slot N |
-| Installing | `Connecting`, `Writing ota_1`, then a progress bar and `KB` count; going back does nothing until it ends |
+| Installing | `Connecting`, then `Downloading` and `Writing ota_1`, each with a progress bar and `<done> / <total> KB` under its name (`Writing ota_1` alone when the image is streamed); going back does nothing until it ends |
 
 Holding both keys (yellow and blue) goes back one screen, and leaves the App Manager from Home, as in the other menu apps. Going back while the app list loads leaves it loading in the background; opening a store page again waits for it. The app list is loaded once per boot (and again with `Reload list`), so `Update to` shows only after a store page or `Reload list` has loaded it. Store and Wi-Fi errors are shown on screen; tapping goes back.
 
@@ -80,12 +80,22 @@ Redirects (301, 302, 303, 307, 308) are followed up to five times; an https URL 
 
 ### Install
 
-1. `GET <store><url>` (with `X-Token` for the store's own host). The answer must be HTTP 200; with a `Content-Length`, it must equal the size in the catalog (an answer without one, chunked, is accepted, and the byte count and SHA-256 below decide). Nothing in the slot changes before this point.
-2. The slot's record is erased, then the image is written with `esp_ota_begin(OTA_WITH_SEQUENTIAL_WRITES)` / `esp_ota_write` in 4 KB pieces while a SHA-256 of the data is computed.
-3. If the download stops, the SHA-256 differs from the catalog, or `esp_ota_end` finds the image invalid, the first 4 KB of the slot are erased (the slot becomes empty) and the error is shown, ending in `The slot is now empty.`
-4. Otherwise the record is saved. The boot partition is not changed: the menu stays the program that starts.
+The image is downloaded into PSRAM and checked there before the slot is touched, so a failed download keeps the app that is in the slot. Only when PSRAM cannot hold it is the image written into the slot while it downloads (streaming), as older menus did.
 
-The serial log has `downloading <id> <version> (<KB> KB) into ota_N`, the pace at 256 KB and then every MB, and `installed … (<ms> ms, <KB/s> KB/s)`. Every failed install or app list load is logged as `install failed: …` or `app list failed: …`.
+1. `GET <store><url>` (with `X-Token` for the store's own host). The answer must be HTTP 200; with a `Content-Length`, it must equal the size in the catalog (an answer without one, chunked, is accepted, and the byte count and SHA-256 below decide). Nothing in the slot changes before this point.
+2. **Staging.** The menu takes PSRAM for the whole image in 64 KB pieces (a free block of several MB is not needed), and only when at least 512 KB of PSRAM would be left for the rest of the menu. It downloads the image into it (`Downloading`), computing the SHA-256 on the way, then checks:
+   - the byte count equals the catalog's size (more is refused too),
+   - the SHA-256 equals the catalog's,
+   - the image starts with an ESP-IDF app header (`0xE9`) for this chip (ESP32-S3).
+
+   If step 1 fails, the download stops or a check fails, the PSRAM is freed and the error is shown; the slot and its record are not touched. When the slot held an app, the message ends in `The app already in the slot (<name>) was kept.` (also for an error in step 1 when the image would have been streamed).
+3. **Writing.** The slot's record is erased, then the image is copied from PSRAM into the slot with `esp_ota_begin(OTA_WITH_SEQUENTIAL_WRITES)` / `esp_ota_write` (`Writing ota_N`) in 4 KB pieces through a buffer in internal RAM: writing flash turns the PSRAM cache off, so the flash never reads from PSRAM. The SHA-256 of the bytes written is checked again, against a PSRAM fault, and the PSRAM is freed.
+4. If a flash write fails, that second SHA-256 differs, or `esp_ota_end` finds the image invalid, the first 4 KB of the slot are erased (the slot becomes empty) and the error is shown, ending in `The slot is now empty.`
+5. Otherwise the record is saved. The boot partition is not changed: the menu stays the program that starts.
+
+**Streaming** (not enough PSRAM; logged as a warning with the free and largest PSRAM block): the slot's record is erased and the image is written with `esp_ota_write` in 4 KB pieces while it downloads (`Writing ota_N`), computing the SHA-256 on the way. If the download stops, the SHA-256 differs from the catalog, or `esp_ota_end` finds the image invalid, the first 4 KB of the slot are erased and the error ends in `The slot is now empty.` (the old app was already overwritten).
+
+The serial log has `downloading <id> <version> (<KB> KB) into ota_N` (with `(staged in PSRAM)` when staged), the pace at 256 KB and then every MB, `downloaded and checked …` and `wrote … into ota_N` when staged, and `installed … (<ms> ms, <KB/s> KB/s)`. Every failed install or app list load is logged as `install failed: …` or `app list failed: …`.
 
 `Delete` erases the first 4 KB of the slot (the image header) and the record. The store is not touched.
 
@@ -362,3 +372,4 @@ An app written this way is listed as one entry, `App 1` (mode 0), until the app 
 - The catalog the watch reads may be up to 64 KB of JSON (about 150 versions at 10 per app).
 - Names are ASCII. Apps have no icons of their own yet; entries use the built-in icons (`avatar`, `mac_pad`) or the generic one.
 - One download at a time.
+- A staged install holds the whole image in PSRAM (up to 4 MB for `ota_1`) until it is written.

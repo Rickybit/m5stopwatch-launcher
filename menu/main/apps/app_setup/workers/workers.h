@@ -11,6 +11,10 @@
 #include <memory>
 #include <string_view>
 
+namespace view {
+class SelectMenuPage;
+}
+
 namespace setup_workers {
 
 class PercentageAdjustView;
@@ -134,6 +138,24 @@ private:
 
     std::unique_ptr<DateAdjustView> _view;
     DateYmd _applied_date;
+};
+
+/**
+ * @brief Picks the time zone (POSIX TZ, NVS "system" / "tz") from a list of common ones.
+ *
+ */
+class TimezoneWorker : public WorkerBase {
+public:
+    TimezoneWorker();
+    ~TimezoneWorker();
+    void update() override;
+
+private:
+    static constexpr int _none = -1;  // nothing tapped yet
+    static constexpr int _keep = -2;  // Back, or the zone already set
+
+    std::unique_ptr<view::SelectMenuPage> _page;
+    int _chosen = _none;  // index of the tapped zone
 };
 
 /**
