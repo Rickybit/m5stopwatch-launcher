@@ -19,6 +19,7 @@ builds; the next personal `pio run` rebuilds from .env again.
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -27,12 +28,33 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+OTA_1_OFFSET = 0x520000  # factory image written at 0x0 must end before ota_1
 sys.path.insert(0, str(ROOT / "appstore"))
 import leak_check  # noqa: E402
 
 
 def env_values(path: Path) -> dict:
     return leak_check.env_values(path)
+
+
+def verify_public_outputs(menu_bin: Path, header: Path, store_url: str, min_keys: int = 1) -> list[str]:
+    """Post-build invariants for a release image uploaded to M5Burner."""
+    errors: list[str] = []
+    expected_url = store_url.rstrip("/")
+    header_text = header.read_text(encoding="utf-8", errors="replace") if header.is_file() else ""
+    if f"#define APPSTORE_URL {json.dumps(expected_url)}" not in header_text:
+        errors.append(f"{header} does not set APPSTORE_URL to {expected_url!r}")
+    if '#define APPSTORE_TOKEN ""' not in header_text:
+        errors.append(f"{header} has a non-empty APPSTORE_TOKEN")
+    key_count = header_text.count("-----BEGIN PUBLIC KEY-----")
+    if key_count < min_keys:
+        errors.append(f"{header} has {key_count} public key(s); expected at least {min_keys}")
+    size = menu_bin.stat().st_size if menu_bin.is_file() else 0
+    if size == 0:
+        errors.append(f"{menu_bin} is missing or empty")
+    elif size > OTA_1_OFFSET:
+        errors.append(f"{menu_bin} is {size} bytes (> 0x{OTA_1_OFFSET:x}), would overlap ota_1")
+    return errors
 
 
 def check(files, env_file: Path) -> bool:
@@ -102,8 +124,15 @@ def main(argv=None) -> int:
         print("error: personal settings or paths ended up in the public image; do not hand it out", file=sys.stderr)
         menu.unlink()
         return 1
+    expected_keys = keys.read_text().count("-----BEGIN PUBLIC KEY-----")
+    problems = verify_public_outputs(menu, header, args.store_url, min_keys=max(1, expected_keys))
+    if problems:
+        for p in problems:
+            print(f"error: {p}", file=sys.stderr)
+        menu.unlink()
+        return 1
     data = menu.read_bytes()
-    print(f"{menu}: {len(data)} bytes, sha256 {hashlib.sha256(data).hexdigest()}")
+    print(f"{menu}: {len(data)} bytes (0x{len(data):x} / 0x{OTA_1_OFFSET:x}), sha256 {hashlib.sha256(data).hexdigest()}")
     print("upload it to M5Burner (one file, written at 0x0)")
     return 0
 

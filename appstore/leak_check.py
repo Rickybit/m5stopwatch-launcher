@@ -77,15 +77,30 @@ def scan_bytes(
     data: bytes,
     *,
     env_file: Path | None = None,
+    env_files: list[Path] | None = None,
     check_home: bool = True,
     check_secrets: bool = True,
 ) -> list[str]:
     """Returns human-readable findings (never raw secret values) found in `data`."""
     findings: list[str] = []
 
-    values = env_values(env_file)
-    found_env = sorted(k for k, v in values.items() if v.encode("utf-8") in data)
-    for k in found_env:
+    files: list[Path] = []
+    seen_files: set[Path] = set()
+    for p in ([env_file] if env_file is not None else []) + list(env_files or []):
+        try:
+            key = p.resolve()
+        except OSError:
+            key = p
+        if key not in seen_files:
+            seen_files.add(key)
+            files.append(p)
+
+    found_env: set[str] = set()
+    for path in files:
+        for k, v in env_values(path).items():
+            if v.encode("utf-8") in data:
+                found_env.add(k)
+    for k in sorted(found_env):
         findings.append(f".env:{k}")
 
     if check_home:

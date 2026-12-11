@@ -100,8 +100,16 @@ def main(argv=None) -> int:
     if image.size > MAX_IMAGE:
         print(f"error: {image.size} bytes; the largest slot (ota_1) holds {MAX_IMAGE}", file=sys.stderr)
         return 1
+
+    source_dir = args.image.resolve().parent
     if not args.allow_leaks:
-        findings = leak_check.scan_bytes(data, env_file=Path(args.env_file))
+        env_files = [Path(args.env_file)]
+        app_root = git(source_dir, "rev-parse", "--show-toplevel")
+        if app_root:
+            env_files.append(Path(app_root) / ".env")
+        else:
+            env_files.append(source_dir / ".env")
+        findings = leak_check.scan_bytes(data, env_files=env_files)
         if findings:
             print(f"error: image contains personal paths or secrets: {', '.join(findings)}", file=sys.stderr)
             if any(f.startswith("home path") for f in findings):
@@ -109,7 +117,6 @@ def main(argv=None) -> int:
                       file=sys.stderr)
             return 1
 
-    source_dir = args.image.resolve().parent
     version, commit = default_version(source_dir)
     version = args.version or version
     if not VERSION_RE.match(version):

@@ -34,3 +34,12 @@ CONFIG_LV_USE_DEMO_SMARTWATCH=y
 # The App Manager reads the public app store over HTTPS (the full certificate bundle,
 # since the menu cannot update itself over the air); plain HTTP only for a LAN store.
 CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y
+# Recovery: hold Button A (GPIO2, active low) for 3 s while the watch starts and the
+# bootloader erases only otadata, so it boots the launcher in ota_0 (there is no factory
+# partition). The empty list keeps nvs, storage and the apps in ota_1..ota_3.
+CONFIG_BOOTLOADER_FACTORY_RESET=y
+CONFIG_BOOTLOADER_NUM_PIN_FACTORY_RESET=2
+CONFIG_BOOTLOADER_FACTORY_RESET_PIN_LOW=y
+CONFIG_BOOTLOADER_OTA_DATA_ERASE=y
+CONFIG_BOOTLOADER_DATA_FACTORY_RESET=""
+CONFIG_BOOTLOADER_HOLD_TIME_GPIO=3

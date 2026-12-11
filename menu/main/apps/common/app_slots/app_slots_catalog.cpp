@@ -14,7 +14,7 @@ namespace {
 
 using namespace detail;
 
-constexpr size_t _catalog_max_size = 64 * 1024;
+constexpr size_t _catalog_max_size = 256 * 1024;
 constexpr size_t _sig_max_size     = 1024;
 constexpr int _catalog_format      = 1;  // highest catalog.json "format" this menu reads
 

@@ -357,16 +357,18 @@ bool download_to_psram(esp_http_client_handle_t client, const SlotMeta& meta, Ps
 /* Writes a checked image from PSRAM into the slot. */
 void write_from_psram(const Slot& slot, const SlotMeta& meta, PsramImage& image, uint8_t* buf, const PaceLog& total)
 {
-    // From here on the old program is overwritten. Forget its record first, so that
-    // a power cut midway does not leave the slot labelled as the old app.
-    erase_meta(slot.label);
     set_step(JobState::Writing, "Writing " + slot.label);
+    // With sequential writes esp_ota_begin() erases nothing (each sector is erased as it
+    // is written), so if it fails the old app and its record are still intact.
     esp_ota_handle_t ota = 0;
     esp_err_t err        = esp_ota_begin(slot.partition, OTA_WITH_SEQUENTIAL_WRITES, &ota);
     if (err != ESP_OK) {
-        fail_install(slot.partition, nullptr, std::string("Cannot open the slot (") + esp_err_to_name(err) + ")");
+        fail_kept(slot, std::string("Cannot open the slot (") + esp_err_to_name(err) + ")");
         return;
     }
+    // From here on the old program is overwritten. Forget its record first, so that
+    // a power cut midway does not leave the slot labelled as the old app.
+    erase_meta(slot.label);
 
     PaceLog pace("wrote");
     Sha256 check;  // of the bytes handed to the flash, against a PSRAM fault
@@ -408,14 +410,14 @@ void write_from_psram(const Slot& slot, const SlotMeta& meta, PsramImage& image,
 void stream_into_slot(esp_http_client_handle_t client, const Slot& slot, const SlotMeta& meta, uint8_t* buf,
                       const PaceLog& total)
 {
-    erase_meta(slot.label);
     set_step(JobState::Writing, "Writing " + slot.label);
     esp_ota_handle_t ota = 0;
     esp_err_t err        = esp_ota_begin(slot.partition, OTA_WITH_SEQUENTIAL_WRITES, &ota);
     if (err != ESP_OK) {
-        fail_install(slot.partition, nullptr, std::string("Cannot open the slot (") + esp_err_to_name(err) + ")");
+        fail_kept(slot, std::string("Cannot open the slot (") + esp_err_to_name(err) + ")");  // nothing written yet
         return;
     }
+    erase_meta(slot.label);
 
     PaceLog pace("downloaded");
     Sha256 sha;

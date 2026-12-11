@@ -73,7 +73,7 @@ Redirects (301, 302, 303, 307, 308) are followed up to five times; an https URL 
 
 ### Loading the app list
 
-1. `GET <store>/catalog.json` (at most 64 KB). A `format` higher than 1 is refused (`The store's catalog is newer than this menu`).
+1. `GET <store>/catalog.json` (at most 256 KB). A `format` higher than 1 is refused (`The store's catalog is newer than this menu`). Because M5Burner releases are not updated over Wi-Fi, public stores must stay compatible with `format: 1`.
 2. `GET <store>/catalog.sig`: an ECDSA P-256 / SHA-256 signature (DER) of the exact bytes of `catalog.json`. It must verify with one of the public keys built into the menu. Errors: `The store's catalog is not signed`, `The catalog's signature does not match this menu's store key`, `This menu was built without the store's key`.
 3. The catalog's SHA-256 values then vouch for the images: a signed catalog makes the host (and anyone between it and the watch) unable to swap an image unnoticed.
 4. A signature never expires, so a host could send an old signed catalog again, for example to bring back a version the store has deleted. The catalog's `serial` (the time of the store's last change, in seconds) guards against this: the watch keeps the highest serial it has read from each store (NVS `appslots` / `cat<8 hex digits of the SHA-256 of the store URL>`, one entry per store) and refuses a signed catalog with a lower one (`The store sent an older app list than this watch has already seen`). A catalog without `serial` counts as 0, so it is accepted only until the watch has read one with a serial. Unsigned LAN catalogs are not checked. A host can still keep sending the newest catalog the watch has seen, which hides later changes; only an expiry date would catch that, and it would mean re-signing on a schedule.
@@ -282,7 +282,7 @@ python3 appstore/server.py --store ~/m5-appstore/apps export ~/m5-appstore/site 
 npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
 ```
 
-`export` refuses a folder it did not write, and a store whose catalog is older (lower `serial`) than the one already in the folder: watches that read the newer one would refuse it. Always export the public store from the same store folder. Wrangler needs a Cloudflare account (`npx wrangler login`, or `CLOUDFLARE_API_TOKEN` with the Pages Edit permission); a deploy replaces the whole site and uploads only files that changed.
+`export` refuses a folder it did not write, a store whose catalog is older (lower `serial`) than the one already in the folder (watches that read the newer one would refuse it), and any image that fails `leak_check.scan_bytes` (so a LAN build published with `--allow-leaks` cannot slip into the public site). Always export the public store from the same store folder. Wrangler needs a Cloudflare account (`npx wrangler login`, or `CLOUDFLARE_API_TOKEN` with the Pages Edit permission); a deploy replaces the whole site and uploads only files that changed.
 
 ### Public builds and M5Burner
 
@@ -304,7 +304,7 @@ A new user then: writes the menu with M5Burner, sets Wi-Fi in the launcher's set
 
 An app is any ESP-IDF or Arduino-ESP32 program for the StopWatch. Three things matter:
 
-- **Going back to the menu.** The app must offer a way back; otherwise the watch keeps starting it until the menu is flashed over USB.
+- **Going back to the menu.** The app must offer a way back; otherwise the watch keeps starting it until recovered. As a bootloader safety net (`CONFIG_BOOTLOADER_FACTORY_RESET` on Button A / `GPIO2`), holding **Button A (yellow)** for 3 seconds at power-on or reset erases only `otadata` and boots back into `ota_0` (the menu) without erasing NVS or installed apps. M5Burner's non-erase re-flash also resets `otadata`.
 
   ```cpp
   #include <stdio.h>
@@ -328,6 +328,7 @@ An app is any ESP-IDF or Arduino-ESP32 program for the StopWatch. Three things m
   `esp_ota_set_boot_partition` refuses a broken menu image, for example after a USB flash that was cut off. The boot partition then stays the app's own slot, so restarting would only start the app again: show the reason on the screen and stay in the app.
 - **Modes (optional).** An app with several launch entries reads NVS namespace `launch`, key `mode` (u8) at boot; a missing key means mode 0.
 - **Do not upload it with `pio run -t upload`.** That writes the bootloader, the partition table and the app at the first app partition, which is `ota_0`: the menu is overwritten. Publish it and install it from the watch, or write it to a slot's offset with esptool.
+- **Do not use Arduino `Update` / `ArduinoOTA` or `esp_ota_get_next_update_partition(NULL)`.** Those write to the "next" OTA partition; from `ota_3` the next partition is `ota_0`, which overwrites the launcher menu. Let the menu's App Manager handle updates instead.
 - **Use the same partition table** (`board_build.partitions` = a copy of `menu/partitions.csv`). Programs read the table from flash at run time, so a different table in the build does not break the slot, but code that looks up partitions by name (FAT `storage`, NVS) expects these ones. The `storage` FAT partition is shared by every program.
 - **NVS is for settings.** It is shared with the menu and the other apps (64 KiB in all), and an app that fills it stops the menu from saving Wi-Fi settings and slot records. Keep logs, histories and other data that grows in files on `storage`, and use a namespace of your own (at most 15 characters).
 

@@ -432,6 +432,73 @@ class LeakCheckTest(unittest.TestCase):
                 self.assertEqual(public_build.main(["--env-file", str(env), "--check", str(bad_path)]), 1)
                 self.assertEqual(public_build.main(["--env-file", str(env), "--check", str(bad_env)]), 1)
 
+    def test_publish_checks_app_repo_env_and_export_rescan_refuses_leaks(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            app_repo = tmp / "voice-app"
+            build_dir = app_repo / ".pio" / "build" / "env"
+            build_dir.mkdir(parents=True)
+            subprocess.run(["git", "-C", str(app_repo), "init", "-q"], check=True)
+            (app_repo / ".env").write_text("WIFI_PASSWORD=my-home-wifi-pass\n")
+            image = build_dir / "firmware.bin"
+            image.write_bytes(make_image(payload=b"wifi=my-home-wifi-pass"))
+
+            store_dir = tmp / "store"
+            empty_env = tmp / "launcher.env"
+            empty_env.write_text("")
+
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                rc = publish.main([str(image), "--id", "voice", "--name", "Voice", "--version", "1.0",
+                                   "--store", str(store_dir), "--env-file", str(empty_env)])
+            self.assertEqual(rc, 1)
+            self.assertIn(".env:WIFI_PASSWORD", err.getvalue())
+            self.assertNotIn("my-home-wifi-pass", err.getvalue())
+
+            # Even if published to a LAN store with --allow-leaks, export refuses it.
+            leaked_home = build_dir / "firmware-home.bin"
+            leaked_home.write_bytes(make_image(payload=b"/Users/alice/voice/main.cpp"))
+            with redirect_stdout(io.StringIO()):
+                rc = publish.main([str(leaked_home), "--id", "voice", "--name", "Voice", "--version", "1.0",
+                                   "--store", str(store_dir), "--env-file", str(empty_env), "--allow-leaks"])
+            self.assertEqual(rc, 0)
+            site = tmp / "site"
+            store = server.Store(store_dir)
+            with self.assertRaises(server.StoreError) as ctx:
+                store.export(site)
+            self.assertIn("home path (/Users/...)", str(ctx.exception))
+            self.assertFalse(site.exists())
+
+    def test_public_build_post_assertions(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            good_bin = tmp / "menu.bin"
+            good_bin.write_bytes(b"\xe9" + b"\0" * 1024)
+            good_hdr = tmp / "appstore_config.h"
+            good_hdr.write_text(
+                '#define APPSTORE_URL "https://example.pages.dev"\n'
+                '#define APPSTORE_TOKEN ""\n'
+                '"-----BEGIN PUBLIC KEY-----\\nAAA\\n-----END PUBLIC KEY-----\\n"\n'
+                '"-----BEGIN PUBLIC KEY-----\\nBBB\\n-----END PUBLIC KEY-----\\n"\n'
+            )
+            self.assertEqual(
+                public_build.verify_public_outputs(good_bin, good_hdr, "https://example.pages.dev/", min_keys=2),
+                [],
+            )
+
+            bad_hdr = tmp / "bad.h"
+            bad_hdr.write_text('#define APPSTORE_URL "http://192.168.1.2:8770"\n#define APPSTORE_TOKEN "tok"\n')
+            errs = public_build.verify_public_outputs(good_bin, bad_hdr, "https://example.pages.dev", min_keys=1)
+            self.assertEqual(len(errs), 3)
+
+            huge_bin = tmp / "huge.bin"
+            with huge_bin.open("wb") as f:
+                f.seek(public_build.OTA_1_OFFSET)
+                f.write(b"\0")
+            errs = public_build.verify_public_outputs(huge_bin, good_hdr, "https://example.pages.dev", min_keys=1)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("ota_1", errs[0])
+
 
 if __name__ == "__main__":
     unittest.main()

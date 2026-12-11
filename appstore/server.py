@@ -50,6 +50,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import esp_image
+import leak_check
 
 HERE = Path(__file__).resolve().parent
 
@@ -61,7 +62,7 @@ ICON_RE = re.compile(r"^[a-z0-9_-]{0,16}$")
 NAME_MAX = 32
 MAX_ENTRIES = 4  # launcher entries per app (menu: app_slots::MaxEntries)
 CATALOG_LIMIT = 10  # versions per app in catalog.json (the watch lists 10)
-CATALOG_MAX = 64 * 1024  # the menu reads at most this much catalog
+CATALOG_MAX = 256 * 1024  # the menu reads at most this much catalog
 EXPORT_MARKER = ".m5-appstore-export"  # marks a folder that `export` may clean and rewrite
 # Cloudflare Pages headers: the catalog is re-read on every load, images never change.
 PAGES_HEADERS = """/catalog.*
@@ -259,7 +260,7 @@ class Store:
             raise StoreError(f"catalog.json is {len(raw)} bytes; the watch reads at most {CATALOG_MAX}")
         return raw
 
-    def export(self, out, key_path=None, limit: int = CATALOG_LIMIT) -> dict:
+    def export(self, out, key_path=None, limit: int = CATALOG_LIMIT, env_files: list[Path] | None = None) -> dict:
         """Writes the static store to `out`: catalog.json, catalog.sig (with a key),
         apps/<id>/<version>.bin, _headers and index.html. Files of an earlier export that
         are no longer in the catalog are removed."""
@@ -276,6 +277,18 @@ class Store:
         if doc["serial"] < old_serial:
             raise StoreError(f"{out} has a newer catalog (serial {old_serial}) than this store ({doc['serial']}); "
                              "watches that read it would refuse this one. Export from the store it came from.")
+
+        # Re-check every exported image before touching `out` so a LAN dev build pushed with
+        # --allow-leaks cannot slip into the public static site.
+        for app in doc["apps"]:
+            for v in app["versions"]:
+                img_path = self.image_path(app["id"], v["version"])
+                findings = leak_check.scan_bytes(img_path.read_bytes(), env_files=env_files)
+                if findings:
+                    raise StoreError(
+                        f"refusing to export {app['id']} {v['version']}: image contains {', '.join(findings)}"
+                    )
+
         sig = sign(raw, key_path) if key_path else None
 
         out.mkdir(parents=True, exist_ok=True)
@@ -644,7 +657,8 @@ def main(argv=None) -> int:
             print(f"restored {args.id} {args.version}")
         elif args.cmd == "export":
             key = args.key or os.environ.get("APPSTORE_SIGNING_KEY", "")
-            r = store.export(args.dir, key or None, args.limit)
+            env_paths = [Path(p) for p in (args.env_file or [HERE.parent / ".env"])]
+            r = store.export(args.dir, key or None, args.limit, env_files=env_paths)
             print(f"exported {r['apps']} apps, {r['images']} images, catalog {r['catalog']} bytes, "
                   + ("signed" if r["signed"] else "NOT signed (no APPSTORE_SIGNING_KEY): the watch refuses "
                      "an unsigned catalog from the Internet") + f" -> {Path(args.dir).expanduser()}")

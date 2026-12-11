@@ -182,16 +182,23 @@ private:
 
         _ssid = make_ap_ssid();
 
+        esp_err_t ret = esp_wifi_stop();
+        if (ret != ESP_OK && ret != ESP_ERR_WIFI_NOT_STARTED && ret != ESP_ERR_WIFI_MODE) {
+            ESP_LOGW(_tag, "wifi stop before ap failed: %s", esp_err_to_name(ret));
+        }
+
+        // The password needs the radio on for true randomness; Wi-Fi is stopped here.
+        ret = setup_ap::draw_password();
+        if (ret != ESP_OK) {
+            log("Failed to start Wi-Fi");
+            return false;
+        }
+
         wifi_config_t wifi_config = {};
         strncpy(reinterpret_cast<char*>(wifi_config.ap.ssid), _ssid.c_str(), sizeof(wifi_config.ap.ssid) - 1);
         wifi_config.ap.ssid_len       = _ssid.size();
         wifi_config.ap.max_connection = 4;
         setup_ap::require_password(wifi_config);
-
-        esp_err_t ret = esp_wifi_stop();
-        if (ret != ESP_OK && ret != ESP_ERR_WIFI_NOT_STARTED && ret != ESP_ERR_WIFI_MODE) {
-            ESP_LOGW(_tag, "wifi stop before ap failed: %s", esp_err_to_name(ret));
-        }
 
         ret = esp_wifi_set_mode(WIFI_MODE_AP);
         if (ret != ESP_OK) {
