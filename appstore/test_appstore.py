@@ -8,6 +8,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -18,8 +19,13 @@ from pathlib import Path
 from unittest import mock
 
 import esp_image
+import leak_check
 import publish
 import server
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import public_build  # noqa: E402
 
 
 def make_image(project=b"probe", version=b"1.0", chip=esp_image.CHIP_ID_ESP32S3, payload=b"x" * 300) -> bytes:
@@ -352,6 +358,79 @@ class PublishToFolderTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(publish.main([str(image), "--id", "hello", "--version", "1.0",
                                                "--store", str(folder), "--env-file", str(empty_env)]), 1)
+
+
+class LeakCheckTest(unittest.TestCase):
+    def test_scan_bytes_catches_paths_env_and_secrets(self):
+        # Public keys, mbedtls's null-terminated parser strings, and URL paths must not false-positive.
+        clean = make_image(
+            payload=(
+                b"-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----\n"
+                b"-----BEGIN RSA PRIVATE KEY-----\0-----BEGIN EC PRIVATE KEY-----\0"
+                b"https://example.com/home/page"
+            )
+        )
+        self.assertEqual(leak_check.scan_bytes(clean), [])
+
+        with tempfile.TemporaryDirectory() as d:
+            env = Path(d) / ".env"
+            env.write_text("APPSTORE_TOKEN=super-secret-token\nSHORT=abc\n")
+            leaked_env = make_image(payload=b"prefix super-secret-token suffix")
+            findings = leak_check.scan_bytes(leaked_env, env_file=env)
+            self.assertEqual(findings, [".env:APPSTORE_TOKEN"])
+            # Never echo the secret value itself in the report.
+            self.assertNotIn("super-secret-token", " ".join(findings))
+
+        for sample, expected in (
+            (b"assert at /Users/alice/project/main.cpp:12", "home path (/Users/...)"),
+            (b"assert at /home/bob/project/main.cpp:12", "home path (/home/...)"),
+            (rb"assert at C:\Users\carol\src\main.cpp", "home path (Windows Users)"),
+            (b"-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIA0123456789abcdef0123456789\n", "private key PEM"),
+            (b"key=sk-ant-api03-1234567890abcdef", "Anthropic API key"),
+            (b"key=sk-proj-1234567890abcdef", "OpenAI API key"),
+            (b"tok=ghp_1234567890abcdefghij123456", "GitHub token"),
+            (b"tok=tskey-auth-1234567890abcdef", "Tailscale key"),
+        ):
+            findings = leak_check.scan_bytes(make_image(payload=sample))
+            self.assertIn(expected, findings, f"failed to detect {expected}")
+
+    def test_publish_refuses_leaks_unless_allowed(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / "apps"
+            empty_env = Path(d) / "empty.env"
+            empty_env.write_text("")
+            bad_image = Path(d) / "leaked.bin"
+            bad_image.write_bytes(make_image(payload=b"/Users/alice/arduino/sketch.ino"))
+
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                rc = publish.main([str(bad_image), "--id", "hello", "--name", "Hello", "--version", "1.0",
+                                   "--store", str(folder), "--env-file", str(empty_env)])
+            self.assertEqual(rc, 1)
+            self.assertIn("home path (/Users/...)", err.getvalue())
+            self.assertIn("-fmacro-prefix-map", err.getvalue())
+            self.assertFalse(folder.exists())
+
+            with redirect_stdout(io.StringIO()):
+                rc = publish.main([str(bad_image), "--id", "hello", "--name", "Hello", "--version", "1.0",
+                                   "--store", str(folder), "--env-file", str(empty_env), "--allow-leaks"])
+            self.assertEqual(rc, 0)
+
+    def test_public_build_check_catches_home_path_and_env(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = Path(d) / ".env"
+            env.write_text("APPSTORE_TOKEN=secret-123456\n")
+            ok_file = Path(d) / "clean.bin"
+            ok_file.write_bytes(make_image())
+            bad_path = Path(d) / "bad_path.bin"
+            bad_path.write_bytes(make_image(payload=b"/Users/alice/menu/main.cpp"))
+            bad_env = Path(d) / "bad_env.bin"
+            bad_env.write_bytes(make_image(payload=b"secret-123456"))
+
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(public_build.main(["--env-file", str(env), "--check", str(ok_file)]), 0)
+                self.assertEqual(public_build.main(["--env-file", str(env), "--check", str(bad_path)]), 1)
+                self.assertEqual(public_build.main(["--env-file", str(env), "--check", str(bad_env)]), 1)
 
 
 if __name__ == "__main__":

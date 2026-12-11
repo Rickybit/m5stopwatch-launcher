@@ -11,7 +11,7 @@ This folder is the upstream [M5StopWatch-UserDemo](https://github.com/m5stack/M5
 - Added `tools/make_app_icons.py`, which generates the PNG icons `main/assets/images/icon_app_manager.c` and `icon_app_slot.c`.
 - Added `tools/make_icon.py`, which generates the built-in entry icons `main/assets/images/icon_avatar.c` and `icon_mac_pad.c` (declared in `main/assets/assets.h`), shown for launch entries with icon `avatar` and `mac_pad`.
 - `tools/make_icon.py` stores its icons as PNG through `tools/png_icon.py` (a few KB each instead of 80 KB of RGB565, same pixels on screen).
-- The access points the watch opens (Wi-Fi setup and badge editing) need a password (WPA2, random each boot, `main/hal/utils/setup_ap/`); upstream leaves them open. The watch shows a QR code that joins them.
+- The access points the watch opens (Wi-Fi setup and badge editing) need a password (WPA2, random each boot, `main/hal/utils/setup_ap/`); upstream leaves them open. The watch shows a QR code that joins them. **Settings > Wi-Fi** also has a **Setup AP** button to reopen the Wi-Fi setup AP after Wi-Fi is already configured (tapping **OK** reconnects to saved Wi-Fi).
 - The clock is set by SNTP (`pool.ntp.org`) once Wi-Fi is connected, and copied to the RTC (`main/hal/hal_network.cpp`).
 - The default time zone is `JST-9` instead of `GMT0` (`main/hal/hal_rtc.cpp`), since the clock is now set to UTC by SNTP. It can be changed in **Settings > Time & Date > Timezone** (`main/apps/app_setup/workers/timezone.cpp`: UTC, Japan, Korea, China, Singapore, Sydney, Central Europe, London and the four US zones, with their summer time rules), saved in NVS (`system` / `tz`).
 - `PROJECT_VER` is set to `m5stopwatch-launcher` in `CMakeLists.txt`.

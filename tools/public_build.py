@@ -27,34 +27,25 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MIN_SECRET = 6  # shorter values say nothing
+sys.path.insert(0, str(ROOT / "appstore"))
+import leak_check  # noqa: E402
 
 
 def env_values(path: Path) -> dict:
-    values = {}
-    if path.is_file():
-        for line in path.read_text().splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                k, v = line.split("=", 1)
-                v = v.strip()
-                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-                    v = v[1:-1]
-                if len(v) >= MIN_SECRET:
-                    values[k.strip()] = v
-    return values
+    return leak_check.env_values(path)
 
 
 def check(files, env_file: Path) -> bool:
-    """True when no .env value occurs in the files. Prints key names only."""
+    """True when no .env value, home path or secret occurs in the files. Prints key names only."""
     values = env_values(env_file)
     ok = True
     for f in files:
         data = Path(f).read_bytes()
-        found = sorted(k for k, v in values.items() if v.encode() in data)
-        print(f"  {f}: " + (f"CONTAINS {', '.join(found)}" if found else "no .env values"))
-        ok = ok and not found
+        findings = leak_check.scan_bytes(data, env_file=env_file)
+        print(f"  {f}: " + (f"CONTAINS {', '.join(findings)}" if findings else "clean"))
+        ok = ok and not findings
     if not values:
-        print(f"  (no values in {env_file} to look for)")
+        print(f"  (no values in {env_file} to look for; still checked home paths and secrets)")
     return ok
 
 
@@ -106,9 +97,9 @@ def main(argv=None) -> int:
     shutil.copyfile(ROOT / "menu/.pio/build/m5stack-stopwatch/firmware.factory.bin", menu)
     header = ROOT / "menu/main/apps/common/app_slots/appstore_config.h"
 
-    print("searching the image for .env values:")
+    print("checking the image for .env values, home paths and secrets:")
     if not check([menu, header], env_file):
-        print("error: personal settings ended up in the public image; do not hand it out", file=sys.stderr)
+        print("error: personal settings or paths ended up in the public image; do not hand it out", file=sys.stderr)
         menu.unlink()
         return 1
     data = menu.read_bytes()

@@ -60,7 +60,7 @@ The App Manager needs Wi-Fi. If Wi-Fi is off or not connected it offers `Turn on
 
 ### Which store
 
-The store URL set on the watch wins: the launcher's Wi-Fi setup page, **Advanced > Custom OTA URL** (NVS `wifi` / `ota_url`). For a LAN store with a read token, append it: `http://192.168.1.20:8770?token=<APPSTORE_TOKEN>`. Without a URL there, the store built in from `.env` (`APPSTORE_URL`, `APPSTORE_TOKEN`) is used. A URL without a scheme gets `https://`.
+The store URL set on the watch wins: **Settings > Wi-Fi > Setup AP** opens the Wi-Fi setup page (also opened automatically when no Wi-Fi is saved), where **Advanced > Custom OTA URL** sets it (NVS `wifi` / `ota_url`). Tapping **OK** on the Setup AP screen closes the AP and reconnects to saved Wi-Fi. For a LAN store with a read token, append it: `http://192.168.1.20:8770?token=<APPSTORE_TOKEN>`. Without a URL there, the store built in from `.env` (`APPSTORE_URL`, `APPSTORE_TOKEN`) is used. A URL without a scheme gets `https://`.
 
 | | Internet store | LAN store (an IPv4 address in 10/8, 172.16/12, 192.168/16, 127/8, 169.254/16) |
 |---|---|---|
@@ -290,7 +290,7 @@ npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
 python3 tools/public_build.py --store-url https://<project>.pages.dev
 ```
 
-builds the menu from an empty settings file (no store token or LAN address; the public store URL and `appstore/store_keys.pem` built in), searches the image for every value of `.env`, and writes to `dist/`:
+builds the menu from an empty settings file (no store token or LAN address; the public store URL and `appstore/store_keys.pem` built in), checks the image for `.env` values, home directory paths and private keys/tokens (`appstore/leak_check.py`, also run by `appstore/publish.py`), and writes to `dist/`:
 
 | File | Goes to |
 |---|---|

@@ -26,6 +26,7 @@ from urllib.parse import quote, urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import esp_image  # noqa: E402
+import leak_check  # noqa: E402
 from server import (ICON_RE, ID_RE, MAX_IMAGE, VERSION_RE, Store, StoreError, check_entries,  # noqa: E402
                     check_name, load_env)
 
@@ -65,6 +66,8 @@ def main(argv=None) -> int:
     ap.add_argument("--server", default="", help="store URL (APPSTORE_URL)")
     ap.add_argument("--token", default="", help="admin token (APPSTORE_ADMIN_TOKEN)")
     ap.add_argument("--env-file", default=str(HERE.parent / ".env"))
+    ap.add_argument("--allow-leaks", action="store_true",
+                    help="skip the personal-path and secret check (for local LAN dev builds only)")
     ap.add_argument("--dry-run", action="store_true", help="check the image and print what would be sent")
     args = ap.parse_args(argv)
 
@@ -97,6 +100,14 @@ def main(argv=None) -> int:
     if image.size > MAX_IMAGE:
         print(f"error: {image.size} bytes; the largest slot (ota_1) holds {MAX_IMAGE}", file=sys.stderr)
         return 1
+    if not args.allow_leaks:
+        findings = leak_check.scan_bytes(data, env_file=Path(args.env_file))
+        if findings:
+            print(f"error: image contains personal paths or secrets: {', '.join(findings)}", file=sys.stderr)
+            if any(f.startswith("home path") for f in findings):
+                print("hint: strip build paths with -fmacro-prefix-map=$PROJECT_DIR=. (or pass --allow-leaks for local LAN testing)",
+                      file=sys.stderr)
+            return 1
 
     source_dir = args.image.resolve().parent
     version, commit = default_version(source_dir)
