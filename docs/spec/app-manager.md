@@ -2,6 +2,8 @@
 
 [日本語](app-manager.ja.md)
 
+> This is the reference for how it works. For step-by-step guides, see [Install and use](../install.md), [Turn your firmware into an app](../make-apps.md) and [Run your own store](../self-host.md).
+
 The watch keeps up to three separately built programs next to the launcher menu. The launcher's **Apps** entry (the App Manager) installs them over Wi-Fi from an app store, updates and reinstalls them, and deletes them. The store keeps every version ever published in a git repository on the LAN (`appstore/server.py`); the public store is a signed static copy of it on Cloudflare Pages ([Public store](#public-store-cloudflare-pages)).
 
 ```
@@ -391,7 +393,7 @@ An app is any ESP-IDF or Arduino-ESP32 program for the StopWatch. Three things m
 - **Modes (optional).** An app with several launch entries reads NVS namespace `launch`, key `mode` (u8) at boot; a missing key means mode 0.
 - **Do not upload it with `pio run -t upload`.** That writes the bootloader, the partition table and the app at the first app partition, which is `ota_0`: the menu is overwritten. Publish it and install it from the watch, or write it to a slot's offset with esptool.
 - **Do not use Arduino `Update` / `ArduinoOTA` or `esp_ota_get_next_update_partition(NULL)`.** Those write to the "next" OTA partition; from `ota_3` the next partition is `ota_0`, which overwrites the launcher menu. Let the menu's App Manager handle updates instead.
-- **Use the same partition table** (`board_build.partitions` = a copy of `menu/partitions.csv`). Programs read the table from flash at run time, so a different table in the build does not break the slot, but code that looks up partitions by name (FAT `storage`, NVS) expects these ones. The `storage` FAT partition is shared by every program.
+- **Use the same partition table** (`board_build.partitions` = a copy of `menu/partitions.csv`). Programs read the table from flash at run time, so a different table in the build does not break the slot, but code that looks up partitions by name (FAT `storage`, NVS) expects these ones. The `storage` FAT partition is shared by every program. In an ESP-IDF program, leave `CONFIG_PARTITION_TABLE_OFFSET` at its default, `0x8000`: the program reads the table from that offset at run time, so with another offset it finds no partitions when it runs from a slot.
 - **NVS is for settings.** It is shared with the menu and the other apps (64 KiB in all), and an app that fills it stops the menu from saving Wi-Fi settings and slot records. Keep logs, histories and other data that grows in files on `storage`, and use a namespace of your own (at most 15 characters).
 
 Sizes measured with the same platform (pioarduino 55.03.312, Arduino, M5Unified, ArduinoJson):
