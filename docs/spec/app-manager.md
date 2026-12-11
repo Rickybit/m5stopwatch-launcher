@@ -370,7 +370,7 @@ An app written this way is listed as one entry, `App 1` (mode 0), until the app 
 ## Limits
 
 - HTTPS with the full certificate bundle and the signature check add about 76 KB to the menu (ota_0 88.8 % used). The bundle is not checked for expiry dates (no clock needed); the catalog signature covers integrity.
-- The catalog the watch reads may be up to 64 KB of JSON (about 150 versions at 10 per app).
+- The catalog the watch reads may be up to 256 KB of JSON (about 600 versions at 10 per app).
 - Names are ASCII. Apps have no icons of their own yet; entries use the built-in icons (`avatar`, `mac_pad`) or the generic one.
 - One download at a time.
 - A staged install holds the whole image in PSRAM (up to 4 MB for `ota_1`) until it is written.
