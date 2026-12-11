@@ -56,6 +56,12 @@
    python3 appstore/server.py keygen ~/.config/m5-appstore/signing.pem > appstore/store_keys.pem
    ```
 
+   同じ手順で予備の鍵も作り、公開鍵を `store_keys.pem` の末尾に追記して、秘密鍵はオフラインで保管します。1 本目の鍵が漏れたときは、予備の鍵で署名したカタログで 1 本目を無効にできます。`store_keys.pem` の鍵の順序は変えないでください。
+
+   ```sh
+   python3 appstore/server.py keygen <オフラインの場所>/spare.pem >> appstore/store_keys.pem
+   ```
+
 2. アプリをストアのフォルダに公開し、ストアを署名付きの静的サイトとして書き出して、デプロイします。
 
    ```sh
@@ -66,7 +72,7 @@
 
 3. 時計はランチャーに組み込まれた公開鍵でカタログの署名を確かめます。自分の鍵で署名した公開ストアを使うには、その公開鍵を組み込んだランチャーを、次の節の `public_build.py` か、`.env` を使った USB ビルドで作って書き込みます。
 
-書き出しの細かい決まり（古いカタログの拒否、流出検査など）と鍵の差し替え方は、[仕様の「公開ストア」](spec/app-manager.ja.md#公開ストアcloudflare-pages) にあります。
+書き出しの細かい決まり（古いカタログの拒否、流出検査など）は [仕様の「公開ストア」](spec/app-manager.ja.md#公開ストアcloudflare-pages) に、漏れた鍵の差し替え方は [仕様の「漏れた鍵の差し替え」](spec/app-manager.ja.md#漏れた鍵の差し替え) にあります。
 
 ## M5Burner で配布するランチャーを作る
 
@@ -76,6 +82,16 @@
 python3 tools/public_build.py --store-url https://<project>.pages.dev
 ```
 
-このコマンドは `.env` の個人設定を使わずに、公開ストアの URL と `appstore/store_keys.pem` だけを組み込んだイメージを `dist/stopwatch-menu-<version>.bin` に書き出します。ビルド後には、`.env` の値、ホームディレクトリのパス、秘密鍵やトークンが入り込んでいないかも検査します。
+このコマンドは `.env` の個人設定を使わずに、公開ストアの URL と `appstore/store_keys.pem` だけを組み込んだイメージを `dist/stopwatch-menu-<version>.bin` に、リリースの情報を `dist/stopwatch-menu-<version>.json` に書き出します。ビルド後には、`.env` の値、ホームディレクトリのパス、秘密鍵やトークンが入り込んでいないかも検査します。
 
-このファイルは `0x0` から書き込む 1 つのファイルで、`ota_1` より手前で終わります。M5Burner にアップロードしたバージョンは、公開前に M5Stack の審査を受けます。詳しくは [仕様の「公開ビルドと M5Burner」](spec/app-manager.ja.md#公開ビルドと-m5burner) を参照してください。
+`<version>` は `git describe` から決まり、ビルド番号はソースのコミット時刻です。そのため git のチェックアウトでビルドし、リリースの前にタグ（`git tag v0.3.0` など）を付けてください。
+
+`.bin` は `0x0` から書き込む 1 つのファイルで、`ota_1` より手前で終わります。M5Burner にアップロードしたバージョンは、公開前に M5Stack の審査を受けます。
+
+M5Burner で公開されたら、リリースをストアで告知します。古いランチャーの時計には、「Apps」に更新の知らせが出ます。
+
+```sh
+python3 appstore/server.py --store ~/m5-appstore/apps menu dist/stopwatch-menu-<version>.json
+```
+
+このあと、公開ストアを書き出してデプロイします。詳しくは [仕様の「公開ビルドと M5Burner」](spec/app-manager.ja.md#公開ビルドと-m5burner) を参照してください。

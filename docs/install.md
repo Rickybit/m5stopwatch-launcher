@@ -75,6 +75,12 @@ Choose a slot under **Apps > App slots** to see these items:
 - If the app has a way back to the launcher, use it. How it works depends on the app.
 - From an app without one, or one that has stopped responding, hold button A for 3 seconds while powering on or resetting the watch. Only the record of what to start is erased, and the launcher starts. Your apps and settings stay.
 
+## Update the launcher
+
+When a new launcher is released, `Update to <version>` appears under **Menu** on the **Apps** home screen once the store's list has been loaded. Choosing it shows how to write it with M5Burner.
+
+The launcher itself is not updated over Wi-Fi. Write it with M5Burner with **Erase whole flash before burning** turned off. Your apps and settings stay.
+
 ## Switch stores
 
 At first the watch uses the store built into the launcher (for the M5Burner version, the public store `https://m5stopwatch-launcher.pages.dev`). To use your own store, open **Settings > Wi-Fi > Setup AP** on the watch, enter the store's URL in **Advanced > Custom OTA URL** on the setup page and save.
@@ -97,6 +103,7 @@ In M5Burner, choose the StopWatch stock firmware, turn on **Erase whole flash be
 | `Turn on Wi-Fi` | Wi-Fi is off or not connected. Choose the item to turn Wi-Fi on |
 | `Store not set` | No store URL is set. Set **Custom OTA URL** |
 | `The store's catalog is not signed` or another signature error | A store on the internet must be signed with a key built into the launcher. See [Run your own store](self-host.md#public-store-cloudflare-pages) |
+| `The store's catalog is signed with a key this watch no longer trusts` | The store signed its catalog with a key this watch has recorded as revoked. The store has to sign it again with a valid key |
 | `The store sent an older app list than this watch has already seen` | The store returned an older list than one the watch has already read. Check the store's export |
 | The watch cannot reach the store | The watch cannot look up host names (mDNS and so on). Give the store's URL as an IP address |
 | An app has no way back | Hold button A for 3 seconds while powering on |

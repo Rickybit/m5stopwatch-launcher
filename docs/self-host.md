@@ -56,6 +56,12 @@ The store goes on the free plan of Cloudflare Pages as a static site. No domain 
    python3 appstore/server.py keygen ~/.config/m5-appstore/signing.pem > appstore/store_keys.pem
    ```
 
+   Make a spare key the same way: append its public key to the end of `store_keys.pem` and keep its private key offline. If the first key leaks, a catalog signed with the spare key can revoke it. Do not reorder the keys in `store_keys.pem`.
+
+   ```sh
+   python3 appstore/server.py keygen <offline location>/spare.pem >> appstore/store_keys.pem
+   ```
+
 2. Publish the app to the store folder, export the store as a signed static site and deploy it.
 
    ```sh
@@ -66,7 +72,7 @@ The store goes on the free plan of Cloudflare Pages as a static site. No domain 
 
 3. The watch checks the catalog's signature with the public key built into the launcher. To use a public store signed with your own key, build a launcher with that public key, with `public_build.py` (next section) or a USB build that uses `.env`, and write it to the watch.
 
-The details of the export (rejecting older catalogs, the leak check and so on) and how to replace keys are in [Public store](spec/app-manager.md#public-store-cloudflare-pages) in the reference.
+The details of the export (rejecting older catalogs, the leak check and so on) are in [Public store](spec/app-manager.md#public-store-cloudflare-pages) in the reference, and how to replace a leaked key is in [Replacing a leaked key](spec/app-manager.md#replacing-a-leaked-key).
 
 ## Build a launcher for M5Burner
 
@@ -76,6 +82,16 @@ For people who distribute the launcher through M5Burner.
 python3 tools/public_build.py --store-url https://<project>.pages.dev
 ```
 
-This command ignores the personal settings in `.env` and writes an image with only the public store's URL and `appstore/store_keys.pem` built in, to `dist/stopwatch-menu-<version>.bin`. After the build it also checks that no `.env` values, home directory paths, private keys or tokens got into the image.
+This command ignores the personal settings in `.env` and writes an image with only the public store's URL and `appstore/store_keys.pem` built in, to `dist/stopwatch-menu-<version>.bin`, and the release information to `dist/stopwatch-menu-<version>.json`. After the build it also checks that no `.env` values, home directory paths, private keys or tokens got into the image.
 
-The file is a single image written from `0x0`, and it ends before `ota_1`. Versions uploaded to M5Burner are reviewed by M5Stack before they are published. See [Public builds and M5Burner](spec/app-manager.md#public-builds-and-m5burner) in the reference.
+`<version>` comes from `git describe` and the build number is the commit time of the source, so build from a git checkout and tag the commit before a release (for example `git tag v0.3.0`).
+
+The `.bin` is a single image written from `0x0`, and it ends before `ota_1`. Versions uploaded to M5Burner are reviewed by M5Stack before they are published.
+
+Once it is out on M5Burner, announce the release in the store. Watches with an older launcher then show the update in **Apps**.
+
+```sh
+python3 appstore/server.py --store ~/m5-appstore/apps menu dist/stopwatch-menu-<version>.json
+```
+
+Then export the public store and deploy it. See [Public builds and M5Burner](spec/app-manager.md#public-builds-and-m5burner) in the reference.

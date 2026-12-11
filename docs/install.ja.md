@@ -75,6 +75,12 @@ App Manager の画面では、A と B を同時に長押しすると 1 つ前の
 - アプリにランチャーへ戻る操作があれば、それを使います。操作はアプリごとに違います。
 - 戻る操作がないアプリや、動かなくなったアプリからは、電源を入れるときかリセットするときに、ボタン A を 3 秒押し続けます。起動先の記録だけが消え、ランチャーが起動します。入れたアプリや設定は消えません。
 
+## ランチャーを更新する
+
+新しいランチャーが公開されると、ストアの一覧を読み込んだあとに「Apps」のホームの「Menu」に `Update to <バージョン>` が表示されます。選ぶと、M5Burner での書き込み方が表示されます。
+
+ランチャー自体は Wi-Fi では更新しません。M5Burner で「Erase whole flash before burning」をオフにして書き込みます。入れたアプリと設定は残ります。
+
 ## 使うストアを切り替える
 
 最初はランチャーのビルド時に組み込んだストアを使います（M5Burner 版は公開ストア `https://m5stopwatch-launcher.pages.dev`）。自分のストアを使うときは、時計で「Settings > Wi-Fi > Setup AP」を開き、設定ページの「Advanced > Custom OTA URL」にストアの URL を入力して保存します。
@@ -97,6 +103,7 @@ M5Burner で StopWatch の純正ファームウェアを選び、「Erase whole 
 | `Turn on Wi-Fi` | Wi-Fi がオフか、つながっていません。そのまま選ぶと Wi-Fi をオンにします |
 | `Store not set` | ストアの URL が設定されていません。「Custom OTA URL」を設定します |
 | `The store's catalog is not signed` など署名のエラー | インターネット上のストアは、ランチャーに組み込んだ鍵での署名が必要です。[ストアを立てる](self-host.ja.md#公開ストアcloudflare-pages) を確認してください |
+| `The store's catalog is signed with a key this watch no longer trusts` | ストアが、この時計で無効と記録した鍵でカタログに署名しています。ストア側で、有効な鍵で署名し直す必要があります |
 | `The store sent an older app list than this watch has already seen` | ストアが、時計がすでに読んだものより古い一覧を返しています。ストアの書き出しを確認します |
 | ストアにつながらない | 時計はホスト名（mDNS など）を引けません。ストアの URL は IP アドレスで指定します |
 | アプリから戻れない | 電源を入れるときにボタン A を 3 秒押し続けます |
