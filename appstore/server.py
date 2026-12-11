@@ -10,6 +10,8 @@ that was ever published stays in the history and can be restored.
   <id>/app.json             {"name": ..., "icon": ..., "entries": [{"name", "mode", "icon"}]}
   <id>/<version>.bin        the firmware image
   <id>/<version>.json       size, sha256, digest, project, built, idf, source, notes, published
+  menu.json                 {"version", "build"}: the newest menu release, announced to watches
+  revoked_keys.json         {"revoked": [key id, ...]}: signing keys that watches stop trusting
 
 HTTP. Reads need header X-Token = APPSTORE_TOKEN (or the admin token); writes need
 X-Token = APPSTORE_ADMIN_TOKEN.
@@ -32,6 +34,9 @@ Commands:
   python3 server.py restore ID VERSION
   python3 server.py export DIR               write the static store (catalog, signature, images) to DIR
   python3 server.py keygen KEY.pem           create a signing key and print its public key
+  python3 server.py keys                     the keys in store_keys.pem, their ids and which are revoked
+  python3 server.py revoke-key KEY           make watches stop trusting a key (PEM file or id)
+  python3 server.py menu RELEASE.json        announce a menu release (tools/public_build.py writes the file)
 """
 
 import argparse
@@ -51,8 +56,12 @@ from urllib.parse import parse_qs, urlparse
 
 import esp_image
 import leak_check
+import store_keys
 
 HERE = Path(__file__).resolve().parent
+KEYS_FILE = HERE / "store_keys.pem"  # the public keys built into the menu, in order
+MENU_FILE = "menu.json"
+REVOKED_FILE = "revoked_keys.json"
 
 # The largest app slot on the watch (ota_1). ota_2 and ota_3 take images up to 2 MiB.
 MAX_IMAGE = 0x400000
@@ -164,6 +173,26 @@ def keygen(key_path) -> str:
     return r.stdout
 
 
+def public_key_of(key_path) -> str:
+    """The public key (PEM) of a private signing key."""
+    path = Path(key_path).expanduser()
+    r = subprocess.run(["openssl", "pkey", "-in", str(path), "-pubout"], capture_output=True, text=True)
+    if r.returncode != 0 or "BEGIN PUBLIC KEY" not in r.stdout:
+        raise StoreError(f"openssl could not read the signing key {path}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def read_key_ids(keys_file: Path) -> list[str]:
+    """The ids of the keys in store_keys.pem, in order (empty when the file is missing)."""
+    keys_file = Path(keys_file)
+    if not keys_file.is_file():
+        return []
+    try:
+        return [store_keys.key_id(p) for p in store_keys.parse(keys_file.read_text())]
+    except ValueError as e:
+        raise StoreError(f"{keys_file}: {e}") from None
+
+
 def index_html(doc: dict) -> str:
     """A plain page listing the apps, for people who open the store in a browser."""
     rows = []
@@ -246,27 +275,70 @@ class Store:
                          "entries": info.get("entries", []), "latest": versions[0]["version"], "versions": versions})
         return {"apps": apps}
 
+    def menu_release(self) -> dict | None:
+        """The menu release the store announces ({"version", "build"}), or None."""
+        path = self.root / MENU_FILE
+        if not path.is_file():
+            return None
+        try:
+            doc = json.loads(path.read_text())
+            version, build = doc["version"], doc["build"]
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            raise StoreError(f"{path} cannot be read: {e}") from None
+        if not isinstance(version, str) or not VERSION_RE.match(version) or type(build) is not int or build <= 0:
+            raise StoreError(f"{path} has no valid version and build; announce the menu again with `menu`")
+        return {"version": version, "build": build}
+
+    def revoked_keys(self) -> list[str]:
+        """Ids of the signing keys this store has revoked, in the order they were revoked."""
+        path = self.root / REVOKED_FILE
+        if not path.is_file():
+            return []
+        try:
+            ids = json.loads(path.read_text())["revoked"]
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            raise StoreError(f"{path} cannot be read: {e}") from None
+        if not isinstance(ids, list) or not all(isinstance(k, str) and store_keys.ID_RE.match(k) for k in ids):
+            # Never drop an id silently: watches would keep trusting that key.
+            raise StoreError(f"{path}: \"revoked\" must be a list of key ids (64 lowercase hex digits)")
+        return ids
+
     def catalog_json(self, limit: int = CATALOG_LIMIT) -> bytes:
         """catalog.json: the same bytes for the same store state, so that a signature made
         once stays valid. `generated` is the time of the store's last change, and `serial`
         the same time in seconds: a watch refuses a signed catalog with a lower serial than
-        one it has already read from that store (an old catalog sent again)."""
+        one it has already read from that store (an old catalog sent again).
+
+        `menu` (when announced) is the newest menu release, which watches with an older menu
+        show as an update to install with M5Burner. `revoked_keys` (when there are any) are
+        the ids of signing keys that watches stop trusting. Menus that know neither field
+        ignore them, so the format stays 1."""
         stamp = self.git("log", "-1", "--format=%ct", check=False).strip()
         serial = int(stamp) if stamp.isdigit() else 0
         generated = datetime.fromtimestamp(serial, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if serial else ""
-        doc = {"format": 1, "generated": generated, "serial": serial, "apps": self.catalog(limit)["apps"]}
+        doc = {"format": 1, "generated": generated, "serial": serial}
+        menu = self.menu_release()
+        if menu:
+            doc["menu"] = menu
+        revoked = self.revoked_keys()
+        if revoked:
+            doc["revoked_keys"] = revoked
+        doc["apps"] = self.catalog(limit)["apps"]
         raw = json.dumps(doc, separators=(",", ":")).encode()
         if len(raw) > CATALOG_MAX:
             raise StoreError(f"catalog.json is {len(raw)} bytes; the watch reads at most {CATALOG_MAX}")
         return raw
 
-    def export(self, out, key_path=None, limit: int = CATALOG_LIMIT, env_files: list[Path] | None = None) -> dict:
+    def export(self, out, key_path=None, limit: int = CATALOG_LIMIT, env_files: list[Path] | None = None,
+               keys_file: Path = KEYS_FILE) -> dict:
         """Writes the static store to `out`: catalog.json, catalog.sig (with a key),
         apps/<id>/<version>.bin, _headers and index.html. Files of an earlier export that
-        are no longer in the catalog are removed."""
+        are no longer in the catalog are removed. Refuses to sign with a key this store has
+        revoked; `warnings` in the result say what watches built from `keys_file` will ignore."""
         out = Path(out).expanduser()
         if out.exists() and any(out.iterdir()) and not (out / EXPORT_MARKER).exists():
             raise StoreError(f"{out} is not empty and was not written by export; use an empty folder")
+        warnings = self.check_signing_key(key_path, keys_file)[1] if key_path else []
         raw = self.catalog_json(limit)
         doc = json.loads(raw)
         old_serial = 0
@@ -308,7 +380,8 @@ class Store:
             (out / "catalog.sig").write_bytes(sig)
         (out / "_headers").write_text(PAGES_HEADERS)
         (out / "index.html").write_text(index_html(doc))
-        return {"apps": len(doc["apps"]), "images": images, "catalog": len(raw), "signed": sig is not None}
+        return {"apps": len(doc["apps"]), "images": images, "catalog": len(raw), "signed": sig is not None,
+                "warnings": warnings}
 
     def archived(self) -> list:
         """Versions that were published and later deleted: (id, version) from the tags."""
@@ -435,6 +508,86 @@ class Store:
             self.git("commit", "-q", "-m", f"Restore {app_id} {version}")
             return json.loads((self.root / app_id / f"{version}.json").read_text())
 
+    # ------------------------------------------------------- menu and keys
+    def _commit_file(self, name: str, doc: dict, message: str) -> None:
+        """Writes `name` (JSON) in the store's folder and commits it. When that fails, the
+        file and the index are put back as they were."""
+        path = self.root / name
+        old = path.read_bytes() if path.exists() else None
+        head = self.git("rev-parse", "HEAD").strip()
+        try:
+            path.write_text(json.dumps(doc, indent=2) + "\n")
+            self.git("add", "--", name)
+            self.git("commit", "-q", "-m", message)
+        except (OSError, RuntimeError) as e:
+            self.git("reset", "-q", head, "--", name, check=False)
+            if old is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(old)
+            raise WriteFailed(f"could not commit {name}: {e}") from e
+
+    def set_menu_release(self, version: str, build) -> dict:
+        """Announces a menu release. `build` is the commit time of the menu's source in
+        seconds (MENU_BUILD in the menu); a watch whose menu has a lower build shows it as an
+        update to install with M5Burner."""
+        if not isinstance(version, str) or not VERSION_RE.match(version):
+            raise StoreError("menu version: 1-40 characters of A-Z a-z 0-9 . _ + -, starting with a letter or digit")
+        if isinstance(build, bool) or not isinstance(build, int) or not 0 < build < 2**32:
+            raise StoreError("menu build: the commit time of the menu's source in seconds (MENU_BUILD)")
+        release = {"version": version, "build": build}
+        with self.lock:
+            old = self.menu_release()
+            if old == release:
+                return release
+            if old and build < old["build"]:
+                raise Conflict(f"the store already announces menu {old['version']} (build {old['build']}), "
+                               "which is newer")
+            self._commit_file(MENU_FILE, release, f"Announce menu {version}")
+        return release
+
+    def revoke_keys(self, ids: list[str]) -> list[str]:
+        """Adds key ids to revoked_keys.json. Returns the ones that were not revoked yet. A
+        revocation is never taken back: watches remember it."""
+        for kid in ids:
+            if not isinstance(kid, str) or not store_keys.ID_RE.match(kid):
+                raise StoreError(f"not a key id (64 hex digits): {kid}")
+        with self.lock:
+            current = self.revoked_keys()
+            new = [k for k in dict.fromkeys(ids) if k not in current]
+            if new:
+                self._commit_file(REVOKED_FILE, {"revoked": current + new},
+                                  "Revoke store key " + ", ".join(store_keys.short(k) for k in new))
+        return new
+
+    def check_signing_key(self, key_path, keys_file: Path = KEYS_FILE) -> tuple[str, list[str]]:
+        """The id of the signing key's public key, and warnings about how watches built from
+        `keys_file` (store_keys.pem) will take this store's catalog. Raises StoreError when
+        this store has revoked the signing key itself: watches would refuse every catalog."""
+        signer = store_keys.key_id(public_key_of(key_path))
+        revoked = self.revoked_keys()
+        if signer in revoked:
+            raise StoreError(f"the signing key {store_keys.short(signer)} is revoked in this store; sign with a key "
+                             f"listed after it in {Path(keys_file).name}")
+        ids = read_key_ids(keys_file)
+        warnings = []
+        if not ids:
+            return signer, warnings
+        if signer not in ids:
+            warnings.append(f"the signing key {store_keys.short(signer)} is not in {keys_file}: watches built "
+                            "from that file refuse this catalog")
+            return signer, warnings
+        rank = ids.index(signer)
+        for kid in revoked:
+            if kid not in ids:
+                warnings.append(f"revoked key {store_keys.short(kid)} is not in {keys_file}; "
+                                "watches built from that file ignore its revocation")
+            elif ids.index(kid) > rank:
+                warnings.append(f"watches ignore the revocation of key {store_keys.short(kid)}: only a key listed "
+                                f"after it in {Path(keys_file).name} can revoke it, and the signing key "
+                                f"{store_keys.short(signer)} is listed before it")
+        return signer, warnings
+
 
 # ------------------------------------------------------------------------ HTTP
 class Handler(BaseHTTPRequestHandler):
@@ -443,6 +596,7 @@ class Handler(BaseHTTPRequestHandler):
     read_token = ""
     admin_token = ""
     signing_key = ""
+    signing_key_id = ""
 
     def _token_ok(self, admin: bool) -> bool:
         given = self.headers.get("X-Token", "")
@@ -506,6 +660,8 @@ class Handler(BaseHTTPRequestHandler):
                 if parts == ["catalog.sig"]:
                     if not self.signing_key:
                         raise NotFound("this store does not sign its catalog (APPSTORE_SIGNING_KEY)")
+                    if self.signing_key_id in self.store.revoked_keys():
+                        raise Conflict("the signing key is revoked in this store (APPSTORE_SIGNING_KEY)")
                     raw = sign(raw, self.signing_key)
             except StoreError as e:
                 self._error(e.status, str(e))
@@ -571,11 +727,38 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(store: Store, host: str, port: int, read_token: str, admin_token: str,
                 signing_key: str = "") -> ThreadingHTTPServer:
+    signing_key_id = store_keys.key_id(public_key_of(signing_key)) if signing_key else ""
     handler = type("BoundHandler", (Handler,), {"store": store, "read_token": read_token, "admin_token": admin_token,
-                                                "signing_key": signing_key})
+                                                "signing_key": signing_key, "signing_key_id": signing_key_id})
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     return server
+
+
+def resolve_key(arg: str, keys_file: Path) -> str:
+    """A key id from a PEM file (one public or private key) or from an id, which may be
+    shortened to 6 or more hex digits when it names one key of `keys_file`."""
+    path = Path(arg).expanduser()
+    if path.is_file():
+        text = path.read_text()
+        pems = store_keys.parse(text)
+        if not pems and "PRIVATE KEY" in text:
+            pems = [public_key_of(path)]
+        if len(pems) != 1:
+            raise StoreError(f"{path} has {len(pems)} public keys; give a file with one key, or its id")
+        try:
+            return store_keys.key_id(pems[0])
+        except ValueError as e:
+            raise StoreError(f"{path}: {e}") from None
+    kid = arg.strip().lower()
+    if store_keys.ID_RE.match(kid):
+        return kid
+    if re.fullmatch(r"[0-9a-f]{6,63}", kid):
+        matches = [k for k in read_key_ids(keys_file) if k.startswith(kid)]
+        if len(matches) == 1:
+            return matches[0]
+        raise StoreError(f"{kid} names {len(matches)} keys of {keys_file}; give the whole id or a PEM file")
+    raise StoreError(f"{arg} is neither a file nor a key id")
 
 
 def main(argv=None) -> int:
@@ -600,6 +783,13 @@ def main(argv=None) -> int:
     exp.add_argument("--limit", type=int, default=CATALOG_LIMIT, help="versions per app (default 10)")
     kg = sub.add_parser("keygen", help="create an ECDSA P-256 signing key and print its public key")
     kg.add_argument("key", help="where to write the private key (mode 600); keep it out of the repository")
+    ks = sub.add_parser("keys", help="the keys in store_keys.pem, their ids and which ones this store revoked")
+    rk = sub.add_parser("revoke-key", help="make watches stop trusting a signing key (from the next export)")
+    rk.add_argument("key", help="the key: a PEM file (its public or private key) or its id (6 or more hex digits)")
+    for p in (ks, rk):
+        p.add_argument("--keys", default=str(KEYS_FILE), help="the menu's public keys (default appstore/store_keys.pem)")
+    mn = sub.add_parser("menu", help="announce a menu release to watches (from the next export)")
+    mn.add_argument("release", help="the stopwatch-menu-<version>.json that tools/public_build.py wrote")
     args = ap.parse_args(argv)
 
     if args.cmd == "keygen":
@@ -633,6 +823,9 @@ def main(argv=None) -> int:
             if signing_key and not Path(signing_key).expanduser().is_file():
                 print(f"error: APPSTORE_SIGNING_KEY {signing_key} is not a file", file=sys.stderr)
                 return 1
+            if signing_key:
+                for w in store.check_signing_key(signing_key)[1]:
+                    print(f"warning: {w}", file=sys.stderr)
             server = make_server(store, host, port, read_token, admin_token, signing_key)
             print(f"app store {store.root} on http://{host}:{port}", flush=True)
             try:
@@ -659,9 +852,54 @@ def main(argv=None) -> int:
             key = args.key or os.environ.get("APPSTORE_SIGNING_KEY", "")
             env_paths = [Path(p) for p in (args.env_file or [HERE.parent / ".env"])]
             r = store.export(args.dir, key or None, args.limit, env_files=env_paths)
+            for w in r["warnings"]:
+                print(f"warning: {w}", file=sys.stderr)
             print(f"exported {r['apps']} apps, {r['images']} images, catalog {r['catalog']} bytes, "
                   + ("signed" if r["signed"] else "NOT signed (no APPSTORE_SIGNING_KEY): the watch refuses "
                      "an unsigned catalog from the Internet") + f" -> {Path(args.dir).expanduser()}")
+        elif args.cmd == "keys":
+            keys_file = Path(args.keys)
+            ids = read_key_ids(keys_file)
+            revoked = store.revoked_keys()
+            signing_key = os.environ.get("APPSTORE_SIGNING_KEY", "")
+            signer = ""
+            if signing_key and Path(signing_key).expanduser().is_file():
+                signer = store_keys.key_id(public_key_of(signing_key))
+            print(f"{keys_file} ({len(ids)} keys; a key can revoke only the keys listed before it):")
+            for i, kid in enumerate(ids, 1):
+                state = "revoked" if kid in revoked else "trusted"
+                print(f"  {i}. {store_keys.short(kid)}  {state}" + ("  (APPSTORE_SIGNING_KEY)" if kid == signer else ""))
+            for kid in revoked:
+                if kid not in ids:
+                    print(f"     {store_keys.short(kid)}  revoked, not in {keys_file.name}")
+        elif args.cmd == "revoke-key":
+            keys_file = Path(args.keys)
+            kid = resolve_key(args.key, keys_file)
+            ids = read_key_ids(keys_file)
+            if store.revoke_keys([kid]):
+                print(f"revoked key {store_keys.short(kid)} in this store")
+            else:
+                print(f"key {store_keys.short(kid)} was already revoked in this store")
+            if kid not in ids:
+                print(f"warning: {store_keys.short(kid)} is not in {keys_file}; watches built from it ignore "
+                      "this revocation", file=sys.stderr)
+            elif ids.index(kid) == len(ids) - 1:
+                print(f"warning: no key is listed after {store_keys.short(kid)} in {keys_file.name}, so no catalog "
+                      "can revoke it: watches keep trusting it until their menu is updated", file=sys.stderr)
+            print("Watches stop trusting it once they read a catalog signed with a key listed after it: set "
+                  "APPSTORE_SIGNING_KEY to that key, then export and deploy the store.")
+        elif args.cmd == "menu":
+            try:
+                info = json.loads(Path(args.release).expanduser().read_text())
+            except (OSError, ValueError) as e:
+                print(f"error: cannot read {args.release}: {e}", file=sys.stderr)
+                return 1
+            if not isinstance(info, dict):
+                print(f"error: {args.release} is not a menu release file", file=sys.stderr)
+                return 1
+            r = store.set_menu_release(info.get("version"), info.get("build"))
+            print(f"the store announces menu {r['version']} (build {r['build']}); export and deploy it so that "
+                  "watches with an older menu show the update")
     except StoreError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

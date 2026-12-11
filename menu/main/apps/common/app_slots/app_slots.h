@@ -80,6 +80,12 @@ struct CatalogApp {
     const CatalogVersion* find(const std::string& version) const;
 };
 
+/* A build of this menu: `git describe` of its source, and its commit time in seconds. */
+struct MenuRelease {
+    std::string version;
+    uint32_t build = 0;  // 0: unknown
+};
+
 /* The store: the URL from the Wi-Fi setup page (Advanced > Custom OTA URL, "?token=..."
  * for a LAN store's read token) or else the one built in from .env (APPSTORE_URL,
  * APPSTORE_TOKEN). */
@@ -129,6 +135,12 @@ std::vector<CatalogApp> catalog();
 bool hasCatalog();
 /* Copies one app of that catalog into `out`; false when it has no app `id`. */
 bool findCatalogApp(const std::string& id, CatalogApp& out);
+
+/* The menu that is running. */
+MenuRelease runningMenu();
+/* True when that catalog announces a newer menu than this one (its "menu"), copied into
+ * `latest`. The menu does not update itself: it is installed with M5Burner. */
+bool menuUpdateAvailable(MenuRelease& latest);
 /* Back to Idle after a Done or Failed job has been shown. */
 void clearJob();
 

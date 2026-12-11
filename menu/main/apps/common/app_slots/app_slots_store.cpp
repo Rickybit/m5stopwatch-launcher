@@ -1,6 +1,7 @@
 /*
- * Which store, and what the watch keeps in NVS about it: the slot records and the
- * highest catalog serial read from each store. See docs/spec/app-manager.md.
+ * Which store, and what the watch keeps in NVS about it: the slot records, the highest
+ * catalog serial read from each store, and the store keys that catalogs have revoked.
+ * See docs/spec/app-manager.md.
  */
 #include "app_slots_internal.h"
 #include "appstore_config.h"
@@ -222,42 +223,183 @@ void erase_meta(const std::string& label)
     settings.EraseKey(label);
 }
 
-/* ------------------------------------------------------- Catalog serial ---- */
-/* A signed catalog stays valid forever, so a host could send an old one again to bring back
- * a version the store has since deleted. Refuse a signed catalog older than one already read
- * from the same store. Unsigned (LAN) catalogs are not checked: anyone could set their serial. */
-bool check_serial(const Store& store, uint32_t serial, std::string& error)
+/* ------------------------------------------- Signed catalogs: keys, serial ---- */
+namespace {
+
+/* Closes the NVS handle when it goes out of scope. */
+class NvsHandle {
+public:
+    NvsHandle() = default;
+    ~NvsHandle()
+    {
+        if (_open) {
+            nvs_close(_handle);
+        }
+    }
+    NvsHandle(const NvsHandle&)            = delete;
+    NvsHandle& operator=(const NvsHandle&) = delete;
+
+    esp_err_t open(const char* ns, nvs_open_mode_t mode)
+    {
+        esp_err_t err = nvs_open(ns, mode, &_handle);
+        _open         = err == ESP_OK;
+        return err;
+    }
+    nvs_handle_t get() const
+    {
+        return _handle;
+    }
+
+private:
+    nvs_handle_t _handle = 0;
+    bool _open           = false;
+};
+
+std::string nvs_error(const char* what, esp_err_t err)
 {
-    const std::string key = serial_key(store);
-    uint32_t seen         = 0;
-    nvs_handle_t nvs;
-    esp_err_t err = nvs_open(NvsNamespace, NVS_READWRITE, &nvs);
-    if (err != ESP_OK) {
-        error = std::string("Cannot open NVS (") + esp_err_to_name(err) + ")";
+    return std::string(what) + " (" + esp_err_to_name(err) + ")";
+}
+
+/* How NVS names a store key: the first 12 hex digits of its id. */
+std::string short_id(int index)
+{
+    return std::string(store_key_id(index)).substr(0, 12);
+}
+
+/* NVS "rk<short id>" = 1 once a catalog has revoked that key. */
+bool read_revoked(nvs_handle_t nvs, const std::string& shortId, bool& revoked, std::string& error)
+{
+    uint8_t value = 0;
+    esp_err_t err = nvs_get_u8(nvs, ("rk" + shortId).c_str(), &value);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        error = nvs_error("Cannot read NVS", err);
         return false;
     }
-    err = nvs_get_u32(nvs, key.c_str(), &seen);
-    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
-        nvs_close(nvs);
-        error = std::string("Cannot read NVS (") + esp_err_to_name(err) + ")";
+    revoked = err == ESP_OK && value != 0;
+    return true;
+}
+
+}  // namespace
+
+/* A signed catalog stays valid forever, so a host could send an old one again to bring back
+ * a version the store has since deleted: a signed catalog older than one already read from
+ * the same store is refused (NVS "cat<store>" = the highest serial read, "cak<store>" = the
+ * short id of the key that signed that catalog). Unsigned (LAN) catalogs are not checked:
+ * anyone could set their serial.
+ *
+ * A store whose key leaked signs with a key listed after it in store_keys.pem and names the
+ * leaked key in "revoked_keys"; from then on the watch refuses catalogs signed with it (NVS
+ * "rk<key>"). Only keys listed before the signing key can be revoked, so a leaked main key
+ * cannot revoke the spare. The highest serial no longer counts when it came from a catalog of
+ * a revoked key: whoever had that key could have sent a serial far in the future. */
+bool accept_signed_catalog(const Store& store, int signer, const std::vector<std::string>& revokes, uint32_t serial,
+                           std::string& error)
+{
+    NvsHandle nvs;
+    esp_err_t err = nvs.open(NvsNamespace, NVS_READWRITE);
+    if (err != ESP_OK) {
+        error = nvs_error("Cannot open NVS", err);
         return false;
+    }
+
+    // 1. The key that signed it.
+    const std::string signer_id = short_id(signer);
+    bool revoked                = false;
+    if (!read_revoked(nvs.get(), signer_id, revoked, error)) {
+        return false;
+    }
+    if (revoked) {
+        mclog::tagWarn(Tag, "catalog signed with revoked key {}", signer_id);
+        error = "The store's catalog is signed with a key this watch no longer trusts";
+        return false;
+    }
+
+    // 2. The keys it revokes.
+    bool changed = false;
+    for (const auto& id : revokes) {
+        for (int i = 0; i < count_store_keys(); ++i) {
+            if (id != store_key_id(i)) {
+                continue;
+            }
+            if (i >= signer) {
+                mclog::tagWarn(Tag, "key {} cannot revoke key {}: only keys listed before it", signer_id, short_id(i));
+                continue;
+            }
+            if (!read_revoked(nvs.get(), short_id(i), revoked, error)) {
+                return false;
+            }
+            if (revoked) {
+                continue;
+            }
+            err = nvs_set_u8(nvs.get(), ("rk" + short_id(i)).c_str(), 1);
+            if (err != ESP_OK) {
+                error = nvs_error("Cannot save a revoked key", err);
+                return false;
+            }
+            changed = true;
+            mclog::tagWarn(Tag, "store key {} revoked (catalog signed with key {})", short_id(i), signer_id);
+        }
+    }
+    if (changed && (err = nvs_commit(nvs.get())) != ESP_OK) {
+        error = nvs_error("Cannot save a revoked key", err);
+        return false;
+    }
+
+    // 3. Its serial.
+    const std::string serial_name = serial_key(store);              // "cat" + 8 hex digits
+    const std::string signer_name = "cak" + serial_name.substr(3);  // the key of that catalog
+    uint32_t seen                 = 0;
+    err                           = nvs_get_u32(nvs.get(), serial_name.c_str(), &seen);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        error = nvs_error("Cannot read NVS", err);
+        return false;
+    }
+    char seen_by[16] = {};
+    size_t length    = sizeof(seen_by);
+    err              = nvs_get_str(nvs.get(), signer_name.c_str(), seen_by, &length);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        seen_by[0] = '\0';
+    } else if (err != ESP_OK) {
+        error = nvs_error("Cannot read NVS", err);
+        return false;
+    }
+    if (seen != 0) {
+        bool from_revoked = false;
+        if (seen_by[0] != '\0') {
+            if (!read_revoked(nvs.get(), seen_by, from_revoked, error)) {
+                return false;
+            }
+        } else {
+            // Saved by a menu that did not note the key: once any key is revoked, it may
+            // have come from that one.
+            for (int i = 0; i < count_store_keys() && !from_revoked; ++i) {
+                if (!read_revoked(nvs.get(), short_id(i), from_revoked, error)) {
+                    return false;
+                }
+            }
+        }
+        if (from_revoked) {
+            mclog::tagWarn(Tag, "catalog serial {} came from a revoked key: not counted", seen);
+            seen = 0;
+        }
     }
     if (serial < seen) {
-        nvs_close(nvs);
         mclog::tagWarn(Tag, "catalog serial {} is older than {}", serial, seen);
         error = "The store sent an older app list than this watch has already seen. Try again later.";
         return false;
     }
-    if (serial > seen) {
-        err = nvs_set_u32(nvs, key.c_str(), serial);
+    if (serial > seen || signer_id != seen_by) {
+        err = nvs_set_u32(nvs.get(), serial_name.c_str(), serial);
         if (err == ESP_OK) {
-            err = nvs_commit(nvs);
+            err = nvs_set_str(nvs.get(), signer_name.c_str(), signer_id.c_str());
         }
-        if (err != ESP_OK) {  // still safe to show: it is newer than anything seen
+        if (err == ESP_OK) {
+            err = nvs_commit(nvs.get());
+        }
+        if (err != ESP_OK) {  // still safe to show: it is not older than anything seen
             mclog::tagWarn(Tag, "cannot save catalog serial: {}", esp_err_to_name(err));
         }
     }
-    nvs_close(nvs);
     return true;
 }
 

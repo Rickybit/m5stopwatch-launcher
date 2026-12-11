@@ -10,6 +10,13 @@ every value of .env is searched for in the image, and the build fails if one is 
 Writes to dist/ (git-ignored):
   stopwatch-menu-<version>.bin   bootloader, partition table and menu, written at 0x0
                                  (M5Burner, or esptool write-flash 0x0)
+  stopwatch-menu-<version>.json  the release (version, build, size, sha256), for
+                                 `appstore/server.py menu`: watches with an older menu
+                                 then show the update
+
+<version> is the repository's `git describe` and build the commit time of its source,
+both compiled into the menu (MENU_VERSION, MENU_BUILD); a public build needs a git
+checkout.
 
   python3 tools/public_build.py --check FILE...   only search files for .env values
 
@@ -21,6 +28,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,6 +57,12 @@ def verify_public_outputs(menu_bin: Path, header: Path, store_url: str, min_keys
     key_count = header_text.count("-----BEGIN PUBLIC KEY-----")
     if key_count < min_keys:
         errors.append(f"{header} has {key_count} public key(s); expected at least {min_keys}")
+    id_count = len(re.findall(r'^\s*"[0-9a-f]{64}",$', header_text, re.M))
+    if id_count != key_count:
+        errors.append(f"{header} has {id_count} key id(s) for {key_count} key(s)")
+    version, build = menu_release(header_text)
+    if not version or not build:
+        errors.append(f"{header} has no MENU_VERSION / MENU_BUILD (the menu was not built from a git checkout)")
     size = menu_bin.stat().st_size if menu_bin.is_file() else 0
     if size == 0:
         errors.append(f"{menu_bin} is missing or empty")
@@ -71,10 +85,11 @@ def check(files, env_file: Path) -> bool:
     return ok
 
 
-def git_version() -> str:
-    r = subprocess.run(["git", "-C", str(ROOT), "describe", "--tags", "--always", "--dirty"], capture_output=True,
-                       text=True)
-    return (r.stdout.strip() or "dev").replace("/", "-")
+def menu_release(header_text: str) -> tuple[str, int]:
+    """MENU_VERSION and MENU_BUILD from the generated appstore_config.h ("", 0 when missing)."""
+    v = re.search(r'^#define MENU_VERSION "([^"]*)"$', header_text, re.M)
+    b = re.search(r"^#define MENU_BUILD (\d+)u$", header_text, re.M)
+    return (v.group(1) if v else ""), (int(b.group(1)) if b else 0)
 
 
 def main(argv=None) -> int:
@@ -112,12 +127,12 @@ def main(argv=None) -> int:
             print("error: the menu did not build", file=sys.stderr)
             return 1
 
-    version = git_version()
+    header = ROOT / "menu/main/apps/common/app_slots/appstore_config.h"
+    version, build = menu_release(header.read_text() if header.is_file() else "")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    menu = out / f"stopwatch-menu-{version}.bin"
+    menu = out / f"stopwatch-menu-{version or 'dev'}.bin"
     shutil.copyfile(ROOT / "menu/.pio/build/m5stack-stopwatch/firmware.factory.bin", menu)
-    header = ROOT / "menu/main/apps/common/app_slots/appstore_config.h"
 
     print("checking the image for .env values, home paths and secrets:")
     if not check([menu, header], env_file):
@@ -132,8 +147,15 @@ def main(argv=None) -> int:
         menu.unlink()
         return 1
     data = menu.read_bytes()
-    print(f"{menu}: {len(data)} bytes (0x{len(data):x} / 0x{OTA_1_OFFSET:x}), sha256 {hashlib.sha256(data).hexdigest()}")
+    digest = hashlib.sha256(data).hexdigest()
+    release = menu.with_suffix(".json")
+    release.write_text(json.dumps({"version": version, "build": build, "file": menu.name, "size": len(data),
+                                   "sha256": digest}, indent=2) + "\n")
+    print(f"{menu}: {len(data)} bytes (0x{len(data):x} / 0x{OTA_1_OFFSET:x}), sha256 {digest}")
     print("upload it to M5Burner (one file, written at 0x0)")
+    if version.endswith("-dirty"):
+        print("note: built with uncommitted changes; commit and tag before a release", file=sys.stderr)
+    print(f"once it is public on M5Burner, announce it to watches: python3 appstore/server.py menu {release}")
     return 0
 
 

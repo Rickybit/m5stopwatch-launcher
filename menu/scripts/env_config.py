@@ -4,14 +4,22 @@
 # appstore/store_keys.pem). The header is git-ignored. Environment variables of the same
 # names take precedence over .env; M5_ENV_FILE names another settings file (a public
 # build uses an empty one, so that nothing personal is compiled in).
+#
+# It also writes each key's id (appstore/store_keys.py), and the menu's own version: the
+# repository's `git describe` (MENU_VERSION) and the commit time of its source in seconds
+# (MENU_BUILD, 0 outside a git checkout). The store announces the newest menu with the same
+# two values, and the App Manager shows it as an update when MENU_BUILD is lower.
 import json
 import os
-import re
+import subprocess
+import sys
 from pathlib import Path
 
 Import("env")  # noqa: F821 (provided by PlatformIO)
 
 root = Path(env.subst("$PROJECT_DIR")).parent  # noqa: F821
+sys.path.insert(0, str(root / "appstore"))
+import store_keys  # noqa: E402
 values = {}
 dotenv = Path(os.environ.get("M5_ENV_FILE") or root / ".env")
 if dotenv.is_file():
@@ -33,9 +41,21 @@ token = setting("APPSTORE_TOKEN")
 keys_file = Path(setting("APPSTORE_PUBLIC_KEYS") or "appstore/store_keys.pem")
 if not keys_file.is_absolute():
     keys_file = root / keys_file
-keys = []
-if keys_file.is_file():
-    keys = re.findall(r"-----BEGIN PUBLIC KEY-----.+?-----END PUBLIC KEY-----", keys_file.read_text(), re.S)
+keys = store_keys.parse(keys_file.read_text()) if keys_file.is_file() else []
+key_ids = [store_keys.key_id(k) for k in keys]
+
+
+def git(*args: str) -> str:
+    try:
+        r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+menu_version = (git("describe", "--tags", "--always", "--dirty") or "dev").replace("/", "-")[:40]
+stamp = git("log", "-1", "--format=%ct")
+menu_build = int(stamp) if stamp.isdigit() else 0
 
 out = Path(env.subst("$PROJECT_DIR")) / "main" / "apps" / "common" / "app_slots" / "appstore_config.h"  # noqa: F821
 text = (
@@ -43,9 +63,17 @@ text = (
     "#pragma once\n"
     f"#define APPSTORE_URL {json.dumps(url)}\n"
     f"#define APPSTORE_TOKEN {json.dumps(token)}\n"
-    "// Public keys (PEM) that may sign the store's catalog.json.\n"
+    "// This menu: git describe, and the commit time of its source (0: unknown).\n"
+    f"#define MENU_VERSION {json.dumps(menu_version)}\n"
+    f"#define MENU_BUILD {menu_build}u\n"
+    "// Public keys (PEM) that may sign the store's catalog.json, in the order of\n"
+    "// appstore/store_keys.pem: a catalog can revoke only keys listed before its own.\n"
     "static const char* const APPSTORE_PUBLIC_KEYS[] = {"
-    + "".join(f"\n    {json.dumps(k.strip() + chr(10))}," for k in keys)
+    + "".join(f"\n    {json.dumps(k + chr(10))}," for k in keys)
+    + "\n    nullptr,\n};\n"
+    "// The id of each key above: SHA-256 of its DER public key (appstore/store_keys.py).\n"
+    "static const char* const APPSTORE_PUBLIC_KEY_IDS[] = {"
+    + "".join(f"\n    {json.dumps(k)}," for k in key_ids)
     + "\n    nullptr,\n};\n"
 )
 if not out.exists() or out.read_text() != text:
@@ -56,3 +84,4 @@ else:
     print("env_config: APPSTORE_URL is not set; the App Manager needs a store URL from the Wi-Fi setup page")
 print(f"env_config: {len(keys)} store key(s) from {keys_file}"
       + ("" if keys else "; catalogs from Internet stores will be refused"))
+print(f"env_config: menu {menu_version} (build {menu_build})")

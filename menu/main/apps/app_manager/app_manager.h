@@ -63,6 +63,7 @@ private:
     void show_info(const std::string& title, const std::string& text, Action onTap);
 
     void show_home();
+    void show_menu_update(const app_slots::MenuRelease& latest);
     void show_slot(int index);
     void show_store(int targetSlot);
     void show_app(const std::string& appId, int targetSlot);

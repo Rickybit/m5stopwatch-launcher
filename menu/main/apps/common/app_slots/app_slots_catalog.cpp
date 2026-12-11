@@ -7,6 +7,7 @@
 #include <esp_partition.h>
 #include <mooncake_log.h>
 
+#include <algorithm>
 #include <mutex>
 
 namespace app_slots {
@@ -18,12 +19,33 @@ constexpr size_t _catalog_max_size = 256 * 1024;
 constexpr size_t _sig_max_size     = 1024;
 constexpr int _catalog_format      = 1;  // highest catalog.json "format" this menu reads
 
+constexpr size_t _menu_version_max = 40;
+
 std::mutex _catalog_mutex;
 std::vector<CatalogApp> _catalog;
+MenuRelease _latest_menu;  // build 0: the catalog announces none
 bool _has_catalog = false;
 
-/* `serial` is the time of the store's last change (0 when the catalog has none). */
-bool parse_catalog(const std::string& body, std::vector<CatalogApp>& apps, uint32_t& serial, std::string& error)
+/* What catalog.json says besides the apps. */
+struct CatalogExtras {
+    uint32_t serial = 0;               // the time of the store's last change (0: none)
+    MenuRelease menu;                  // the newest menu release ("menu"; build 0: none)
+    std::vector<std::string> revokes;  // ids of revoked signing keys ("revoked_keys")
+};
+
+/* A version the launcher font can show: printable ASCII. */
+bool is_printable(const std::string& text)
+{
+    return std::all_of(text.begin(), text.end(), [](char c) { return c >= 0x20 && c <= 0x7e; });
+}
+
+bool is_key_id(const std::string& id)
+{
+    return id.size() == 64 &&
+           std::all_of(id.begin(), id.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
+bool parse_catalog(const std::string& body, std::vector<CatalogApp>& apps, CatalogExtras& extras, std::string& error)
 {
     JsonDocument doc;
     if (deserializeJson(doc, body)) {
@@ -35,7 +57,21 @@ bool parse_catalog(const std::string& body, std::vector<CatalogApp>& apps, uint3
         error = "The store's catalog is newer than this menu. Update the menu over USB.";
         return false;
     }
-    serial = doc["serial"] | 0u;
+    extras.serial = doc["serial"] | 0u;
+    JsonObjectConst menu = doc["menu"].as<JsonObjectConst>();
+    if (!menu.isNull()) {
+        std::string version = menu["version"] | "";
+        uint32_t build      = menu["build"] | 0u;
+        if (!version.empty() && version.size() <= _menu_version_max && is_printable(version) && build > 0) {
+            extras.menu = MenuRelease{version, build};
+        }
+    }
+    for (JsonVariantConst id : doc["revoked_keys"].as<JsonArrayConst>()) {
+        std::string text = id | "";
+        if (is_key_id(text)) {
+            extras.revokes.push_back(text);
+        }
+    }
     for (JsonObject a : doc["apps"].as<JsonArray>()) {
         CatalogApp app;
         app.id      = a["id"] | "";
@@ -94,11 +130,12 @@ void match_unknown_slots(const std::vector<CatalogApp>& apps)
 
 /* catalog.json and its signature. A store on the Internet must sign its catalog with a key
  * built into this menu; a LAN store may leave it unsigned. A LAN store running an older
- * server.py has only /api/apps. */
-bool load_catalog(const Store& store, std::string& body, bool& signedCatalog, std::string& error)
+ * server.py has only /api/apps. `signer` is the index of the key that signed it, -1 when it
+ * is unsigned. Whether that key is revoked is checked afterwards (accept_signed_catalog). */
+bool load_catalog(const Store& store, std::string& body, int& signer, std::string& error)
 {
-    signedCatalog = false;
-    int status    = 0;
+    signer     = -1;
+    int status = 0;
     if (!fetch_small(store, "/catalog.json", _catalog_max_size, body, status, error)) {
         return false;
     }
@@ -138,12 +175,12 @@ bool load_catalog(const Store& store, std::string& body, bool& signedCatalog, st
         error = "This menu was built without the store's key (appstore/store_keys.pem)";
         return false;
     }
-    if (!verify_catalog(body, sig)) {
+    signer = verify_catalog(body, sig);
+    if (signer < 0) {
         error = "The catalog's signature does not match this menu's store key";
         return false;
     }
-    mclog::tagInfo(Tag, "catalog signature ok");
-    signedCatalog = true;
+    mclog::tagInfo(Tag, "catalog signature ok (key {})", signer + 1);
     return true;
 }
 
@@ -155,10 +192,11 @@ void load_catalog_job()
     std::string body;
     std::string error;
     std::vector<CatalogApp> apps;
-    bool signedCatalog = false;
-    uint32_t serial    = 0;
-    if (!load_catalog(store, body, signedCatalog, error) || !parse_catalog(body, apps, serial, error) ||
-        (signedCatalog && !check_serial(store, serial, error))) {
+    CatalogExtras extras;
+    int signer = -1;
+    // Revocations count only in a signed catalog: anyone could write an unsigned one.
+    if (!load_catalog(store, body, signer, error) || !parse_catalog(body, apps, extras, error) ||
+        (signer >= 0 && !accept_signed_catalog(store, signer, extras.revokes, extras.serial, error))) {
         set_job(JobState::Failed, error);
         return;
     }
@@ -167,6 +205,7 @@ void load_catalog_job()
         // Stored before the job reads Done, so that whoever waits for it finds the list.
         std::lock_guard<std::mutex> lock(_catalog_mutex);
         _catalog     = std::move(apps);
+        _latest_menu = extras.menu;
         _has_catalog = true;
     }
     set_job(JobState::Done, "Loaded");
@@ -210,6 +249,23 @@ bool hasCatalog()
 {
     std::lock_guard<std::mutex> lock(_catalog_mutex);
     return _has_catalog;
+}
+
+MenuRelease runningMenu()
+{
+    return MenuRelease{detail::menu_version(), detail::menu_build()};
+}
+
+bool menuUpdateAvailable(MenuRelease& latest)
+{
+    const uint32_t mine = detail::menu_build();
+    std::lock_guard<std::mutex> lock(_catalog_mutex);
+    // A menu built outside a git checkout (build 0) cannot tell whether it is older.
+    if (!_has_catalog || mine == 0 || _latest_menu.build <= mine) {
+        return false;
+    }
+    latest = _latest_menu;
+    return true;
 }
 
 bool findCatalogApp(const std::string& id, CatalogApp& out)

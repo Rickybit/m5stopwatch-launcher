@@ -50,13 +50,14 @@
 
 | 画面 | 内容 |
 |---|---|
-| Home | `App slots` に各スロットの 1 行表示（`1. Avatar 0.3.0`、`2. Empty (2.0 MB)`）。`Store` に `Browse apps`、`Reload list` |
+| Home | `Menu` に `Update to <version>`（アプリ一覧が新しいメニューを告知している場合のみ。[メニューの更新告知](#メニューの更新告知)参照）。`App slots` に各スロットの 1 行表示（`1. Avatar 0.3.0`、`2. Empty (2.0 MB)`）。`Store` に `Browse apps`、`Reload list` |
+| Menu update | `Menu <latest> is out. This watch has <running>.` と、M5Burner で Erase をオフにして書き込む手順。タップで戻る |
 | Slot | 各起動項目の `Open <entry>`、`Update to <latest>`（ストアに新しいバージョンがある場合）、`Reinstall <version>`、`Other versions`、`Delete`。空きスロットでは `Install an app` |
 | Store | アプリごとの 1 行表示と最新バージョン |
 | App | バージョン一覧（新しい順、最大 10 件）とサイズ。スロット N に入っているバージョンには `(in N)` を表示 |
 | Installing | `Connecting` のあと、`Downloading` と `Writing ota_1` を順にプログレスバーと `<done> / <total> KB` 付きで表示（ストリーミング時は `Writing ota_1` のみ）。終了するまで戻る操作は無効 |
 
-ほかのメニューアプリと同様に、両ボタン（黄色と青）を長押しすると 1 画面前に戻り、Home からは App Manager を終了します。アプリ一覧の読み込み中に戻ると読み込みはバックグラウンドで継続し、再度ストア画面を開くと完了を待ちます。アプリ一覧は起動ごとに 1 回（および `Reload list` 実行時）だけ読み込むため、`Update to` はストア画面を開くか `Reload list` を実行したあとに表示されます。ストアや Wi-Fi のエラーは画面に表示され、タップで戻ります。
+ほかのメニューアプリと同様に、両ボタン（黄色と青）を長押しすると 1 画面前に戻り、Home からは App Manager を終了します。アプリ一覧の読み込み中に戻ると読み込みはバックグラウンドで継続し、再度ストア画面を開くと完了を待ちます。アプリ一覧は起動ごとに 1 回（および `Reload list` 実行時）だけ読み込むため、`Update to`（スロットのものもメニューのものも）はストア画面を開くか `Reload list` を実行したあとに表示されます。ストアや Wi-Fi のエラーは画面に表示され、タップで戻ります。
 
 App Manager には Wi-Fi が必要です。Wi-Fi がオフまたは未接続のときは、`Turn on Wi-Fi`（Settings > Wi-Fi と同じ設定）と `Try again` を表示します。
 
@@ -78,7 +79,42 @@ App Manager には Wi-Fi が必要です。Wi-Fi がオフまたは未接続の�
 1. `GET <store>/catalog.json`（最大 256 KB）を取得します。`format` が 1 より大きい場合は拒否します（`The store's catalog is newer than this menu`）。M5Burner で配布したランチャーは Wi-Fi で自己更新できないため、公開ストアは `format: 1` との互換性を保つ必要があります。
 2. `GET <store>/catalog.sig` を取得します。`catalog.json` の生バイト列に対する ECDSA P-256 / SHA-256 署名（DER 形式）であり、メニューに組み込んだ公開鍵のいずれかで検証に通る必要があります。失敗時は `The store's catalog is not signed`、`The catalog's signature does not match this menu's store key`、`This menu was built without the store's key` のいずれかを返します。
 3. 検証を通過したカタログ内の SHA-256 が各アプリイメージの正当性を裏づけます。これにより、配信ホストや通信経路上の第三者がイメージを差し替えても検知できます。
-4. 署名自体には有効期限がないため、削除済みのバージョンを再出現させる目的で古い署名付きカタログが再送される恐れがあります。これを防ぐため、時計はカタログの `serial`（ストア最終更新時刻の秒数）をストアごとに NVS（`appslots` / `cat<ストア URL の SHA-256 先頭 8 桁>`）へ保存し、保存値より小さい `serial` の署名付きカタログを拒否します（`The store sent an older app list than this watch has already seen`）。`serial` のないカタログは 0 とみなすため、`serial` 付きカタログを一度読み込むまでは受理されます。署名なしの LAN カタログでは確認しません。なお、時計がすでに見た最新カタログを返し続けて以後の更新を隠す挙動までは防げず、それを防ぐには定期的な再署名を伴う有効期限が必要になります。
+4. 署名自体には有効期限がないため、削除済みのバージョンを再出現させる目的で古い署名付きカタログが再送される恐れがあります。これを防ぐため、時計はカタログの `serial`（ストア最終更新時刻の秒数）をストアごとに NVS（`appslots` / `cat<ストア URL の SHA-256 先頭 8 桁>`）へ保存し、保存値より小さい `serial` の署名付きカタログを拒否します（`The store sent an older app list than this watch has already seen`）。あわせて、そのカタログに署名した鍵（`cak<同じ 8 桁>`、鍵の[短縮 ID](#署名鍵と無効化)）も保存します。`serial` のないカタログは 0 とみなすため、`serial` 付きカタログを一度読み込むまでは受理されます。署名なしの LAN カタログでは確認しません。なお、時計がすでに見た最新カタログを返し続けて以後の更新を隠す挙動までは防げず、それを防ぐには定期的な再署名を伴う有効期限が必要になります。
+5. 署名付きカタログは署名鍵を無効にできます（`revoked_keys`）。時計は、無効と記録した鍵で署名されたカタログを拒否します（`The store's catalog is signed with a key this watch no longer trusts`）。[署名鍵と無効化](#署名鍵と無効化)参照。
+6. カタログは署名の有無にかかわらず最新のメニューを告知できます（`menu`）。[メニューの更新告知](#メニューの更新告知)参照。
+
+メニューは `catalog.json` の知らない項目を無視します。そのため `menu` と `revoked_keys` は `format` を変えずに追加しており、古いメニューも同じカタログを読めます。
+
+### メニューの更新告知
+
+メニュー自体は Wi-Fi では更新しません。メニューの更新は M5Burner（または esptool）で USB から書き込みます。これにより、アプリが何をしても復帰手段（起動時にボタン A で `ota_0` を起動）が保たれます。App Manager は更新があることを知らせるだけです。
+
+メニューのビルドごとに、`menu/scripts/env_config.py` がバージョンとビルド番号を組み込みます。`MENU_VERSION` はリポジトリの `git describe --tags --always --dirty`、`MENU_BUILD` はソースのコミット時刻（秒。git のチェックアウト外では `0`）です。ストアは公開中の最新メニューを同じ 2 つの値で告知します。
+
+```json
+"menu": {"version": "v0.3.0", "build": 1800000000}
+```
+
+`menu.build` が実行中のメニューの `MENU_BUILD` より大きいと、Home に `Menu` > `Update to <version>` を表示します。`MENU_BUILD` が 0（git なしでビルド）のメニューでは表示しません。`version` が 1〜40 文字の印字可能な ASCII でない場合や `build` が 0 の場合は無視します。告知は時計の状態を何も変えないため、署名なしの LAN カタログからも読みます。
+
+### 署名鍵と無効化
+
+`appstore/store_keys.pem` の各公開鍵には ID があります。DER 形式の `SubjectPublicKeyInfo`（PEM の base64 部分）の SHA-256 で、16 進 64 桁です。先頭 12 桁が短縮 ID で、ツールの表示と NVS のキーに使います。`env_config.py` は鍵とその ID をファイルの順にメニューへ組み込みます（ID の計算は `appstore/store_keys.py`）。
+
+署名付きカタログには、時計に信頼をやめさせる鍵の ID を書けます。
+
+```json
+"revoked_keys": ["<16 進 64 桁>", ...]
+```
+
+時計は適用した ID を NVS（`appslots` / `rk<短縮 ID>`、`u8` の 1）に記録します。これは永続的で、全ストア共通です。どのカタログも無効化を取り消せず、メニューを更新しても残ります（NVS は消えないため）。規則は次のとおりです。
+
+- 無効化が効くのは、時計がまだ信頼している鍵で署名検証に通ったカタログだけです。署名なしカタログでは無効化できません。
+- **鍵が無効にできるのは、`store_keys.pem` でその鍵より前にある鍵だけです。** 2 番目の鍵で署名したカタログは 1 番目を無効にでき、1 番目の鍵で署名したカタログは何も無効にできません。自分自身、後ろの鍵、メニューに組み込まれていない ID の無効化は無視します（ログには残します）。そのため、漏れた鍵を持つ者が差し替え先の鍵を無効にすることはできず、ファイルの最後の鍵は決して無効になりません。
+- 無効な鍵で署名されたカタログは拒否します。
+- 保存済みの最大 `serial` は、それを読んだカタログの署名鍵（`cak`）がその後無効になった場合、または鍵を記録していない古いメニューが保存したもので、いずれかの鍵が無効になっている場合に数えなくなります。漏れた鍵を持つ者が遠い未来の `serial` を送り、正規ストアのカタログを締め出すのを防ぐためです。
+
+このため `store_keys.pem` は末尾に追記するだけで、並べ替えてはいけません。1 番目の鍵で署名し、2 番目はオフラインで保管する予備です。1 番目が漏れたら予備で署名して 1 番目を無効にします（[漏れた鍵の差し替え](#漏れた鍵の差し替え)）。そのあと新しい予備をファイル末尾に追加してメニューを配布し、いま署名している鍵を無効にできる鍵を再び用意します。
 
 ### インストール
 
@@ -182,6 +218,8 @@ loginctl enable-linger "$USER"   # ログインセッションなしでも起動
   <id>/app.json             {"name": "Avatar", "icon": "avatar", "entries": [{"name", "mode", "icon"}]}
   <id>/<version>.bin
   <id>/<version>.json       {"version", "seq", "size", "sha256", "digest", "project", "built", "idf", "source", "notes", "published"}
+  menu.json                 {"version", "build"}: カタログが告知するメニュー（server.py menu）
+  revoked_keys.json         {"revoked": [<鍵 ID>, ...]}: カタログで無効にする鍵（server.py revoke-key）
 ```
 
 | 操作 | git 上の記録 |
@@ -189,6 +227,8 @@ loginctl enable-linger "$USER"   # ログインセッションなしでも起動
 | publish | コミット `Publish <id> <version>`（notes があれば本文に記載）とタグ `<id>/<version>` |
 | delete | コミット `Delete <id> <version>`。タグは残る |
 | restore | コミット `Restore <id> <version>`（タグからファイルを復元） |
+| `menu` | コミット `Announce menu <version>`（`menu.json` を書く） |
+| `revoke-key` | コミット `Revoke store key <短縮 ID>`（`revoked_keys.json` に追加） |
 
 同じバージョン文字列は削除後であっても 1 度しか公開できません。削除したバージョンを戻すには `restore` を使います。`seq` はアプリ内のバージョン順を表し、最も新しい公開が最大値となり、ストアに残っている中で最大の `seq` がカタログの `latest` になります。
 
@@ -205,7 +245,12 @@ python3 server.py delete <id> <version>
 python3 server.py restore <id> <version>
 python3 server.py export <dir>     # Cloudflare Pages 向けの静的ストアを出力
 python3 server.py keygen <key.pem> # 署名鍵を作成し、公開鍵を標準出力に表示
+python3 server.py keys             # store_keys.pem の鍵、短縮 ID、無効にしたものを表示
+python3 server.py revoke-key <key> # PEM ファイル（公開鍵または秘密鍵）か ID（12 桁以上の 16 進）
+python3 server.py menu <release.json>  # メニューのリリースを告知（tools/public_build.py が書き出す）
 ```
+
+`keys` と `revoke-key` は `appstore/store_keys.pem` を読みます（別のファイルは `--keys FILE`）。`revoke-key` は、鍵がそのファイルにない場合と、最後の鍵（どのカタログも無効にできない）の場合に警告します。`menu` は告知済みより小さいビルド番号のリリースを拒否し、同じリリースの再告知では何も変えません。どちらも次の `export` から（`serve` ならすぐに）時計に届きます。
 
 `--store DIR` と `--env-file FILE` はサブコマンドより前に指定します。ストアは通常の git リポジトリなので、`git -C ~/m5-appstore/apps log` や `git show <id>/<version>:<id>/<version>.bin > old.bin` なども使えます。イメージは 1 つあたり数 MB なので、数百バージョンのストアでは約 1 GB 程度です。
 
@@ -214,8 +259,8 @@ python3 server.py keygen <key.pem> # 署名鍵を作成し、公開鍵を標準�
 | メソッド | パス | トークン | 応答 |
 |---|---|---|---|
 | `GET` | `/` | 不要 | `m5 appstore ok` |
-| `GET` | `/catalog.json` | read | `{"format": 1, "generated", "serial", "apps": [...]}`。時計が読むカタログ（1 アプリ 10 バージョン）。ストアが変わらない限り同一バイト列を返す。`generated` と `serial` は最新コミット時刻（ISO 8601 と秒数） |
-| `GET` | `/catalog.sig` | read | カタログの署名（`APPSTORE_SIGNING_KEY` 未設定時は `404`） |
+| `GET` | `/catalog.json` | read | `{"format": 1, "generated", "serial", "menu", "revoked_keys", "apps": [...]}`。時計が読むカタログ（1 アプリ 10 バージョン）。ストアが変わらない限り同一バイト列を返す。`generated` と `serial` は最新コミット時刻（ISO 8601 と秒数）。`menu` と `revoked_keys` はストアにある場合だけ含む |
+| `GET` | `/catalog.sig` | read | カタログの署名（`APPSTORE_SIGNING_KEY` 未設定時は `404`、ストアがその鍵を無効にしていれば `409`） |
 | `GET` | `/api/apps?limit=N` | read | `{"apps": [{"id", "name", "icon", "entries", "latest", "versions": [{..., "url"}]}]}`。新しい順で最大 `N` 件（`limit` 省略時は全件）。時計は 10 件を要求する |
 | `GET` | `/apps/<id>/<version>.bin` | read | アプリイメージ本体 |
 | `PUT` | `/api/apps/<id>/<version>?name=&icon=&entries=&notes=&source=` | admin | ボディにイメージ本体。`201` でバージョンの記録 JSON を返す |
@@ -274,7 +319,19 @@ ESP32-S3 アプリイメージでないファイル、SHA-256 が壊れたファ
 python3 appstore/server.py keygen ~/.config/m5-appstore/signing.pem > appstore/store_keys.pem
 ```
 
-秘密鍵はリポジトリに含めず、`export` を実行する環境で `APPSTORE_SIGNING_KEY` にパスを指定します。公開鍵の `appstore/store_keys.pem` はコミットしてメニューに組み込みます。将来鍵を差し替えるときは、古い鍵の横に新しい公開鍵を追記したメニューを先に配布してから新しい鍵で署名してください。メニューは Wi-Fi で自己更新できないためです。
+秘密鍵はリポジトリに含めず、`export` を実行する環境で `APPSTORE_SIGNING_KEY` にパスを指定します。公開鍵の `appstore/store_keys.pem` はコミットしてメニューに組み込みます。同じ手順で 2 本目の鍵を作り、その公開鍵を `store_keys.pem` の末尾に追記（`>>`）して、秘密鍵はオフラインで保管します。これが 1 本目を[無効にできる](#署名鍵と無効化)予備になります。ファイルの順序は変えないでください。あとから鍵を足すときは、末尾に追記したメニューを先に配布してから、その鍵で署名します。メニューは Wi-Fi で自己更新できないためです。
+
+### 漏れた鍵の差し替え
+
+署名鍵（`store_keys.pem` の 1 番目）が漏れた場合:
+
+```sh
+python3 appstore/server.py --store ~/m5-appstore/apps revoke-key <漏れた鍵またはその ID>
+APPSTORE_SIGNING_KEY=<予備の鍵> python3 appstore/server.py --store ~/m5-appstore/apps export ~/m5-appstore/site
+npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
+```
+
+各時計は、このカタログを読んだ時点で漏れた鍵を信頼しなくなります。`export` はストアが無効にした鍵での署名を拒否し、`store_keys.pem` から作ったメニューが無効化を無視する場合（無効にした鍵が署名鍵より後ろにある、またはファイルにない）や、カタログ全体を拒否する場合（署名鍵がファイルにない）に警告します。そのあと新しい予備を作って `store_keys.pem` に追記し、それを含むメニューを公開してください。なお、漏れた鍵が悪用されるまでに一度もストアを読まなかった時計は、その鍵を信頼したままです。無効化はカタログを読んだ時計にしか届きません。
 
 ### 公開手順
 
@@ -284,7 +341,7 @@ python3 appstore/server.py --store ~/m5-appstore/apps export ~/m5-appstore/site 
 npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
 ```
 
-`export` は自身が書き出していないフォルダ、フォルダ内の既存カタログより古い（`serial` が小さい）ストア、`leak_check.scan_bytes` に通らないイメージ（LAN 向けに `--allow-leaks` で入れたイメージの流出防止）を拒否します。公開ストアの書き出しは必ず同じストアフォルダから行ってください。Wrangler には Cloudflare アカウント（`npx wrangler login` または Pages Edit 権限の `CLOUDFLARE_API_TOKEN`）が必要です。デプロイ時はサイト全体が更新され、変更のあったファイルだけがアップロードされます。
+`export` は自身が書き出していないフォルダ、ストアが無効にした署名鍵、フォルダ内の既存カタログより古い（`serial` が小さい）ストア、`leak_check.scan_bytes` に通らないイメージ（LAN 向けに `--allow-leaks` で入れたイメージの流出防止）を拒否します。公開ストアの書き出しは必ず同じストアフォルダから行ってください。Wrangler には Cloudflare アカウント（`npx wrangler login` または Pages Edit 権限の `CLOUDFLARE_API_TOKEN`）が必要です。デプロイ時はサイト全体が更新され、変更のあったファイルだけがアップロードされます。
 
 ### 公開ビルドと M5Burner
 
@@ -297,6 +354,9 @@ python3 tools/public_build.py --store-url https://<project>.pages.dev
 | ファイル | 提出先 |
 |---|---|
 | `stopwatch-menu-<version>.bin` | M5Burner（Web: https://burner.m5stack.com、デバイス: StopWatch）。`0x0` から書き込む単一ファイルで、ブートローダー、パーティションテーブル、メニュー（`firmware.factory.bin`）を含み、`ota_1` より手前で終わります。 |
+| `stopwatch-menu-<version>.json` | `{"version", "build", "file", "size", "sha256"}`。M5Burner で公開されたら `python3 appstore/server.py menu dist/stopwatch-menu-<version>.json` を実行して書き出し・デプロイすると、古いメニューの時計に[更新告知](#メニューの更新告知)が出ます。 |
+
+`<version>` は `git describe`、ビルド番号はソースのコミット時刻なので、公開ビルドには git のチェックアウトが必要です（`MENU_BUILD` が 0 だと失敗します）。バージョンが読みやすいよう、リリース前にコミットへタグを付けてください（`git tag v0.3.0`）。
 
 M5Burner のブラウザ書き込み（Chrome または Edge）では `0x0` から書き込み、「Erase whole flash before burning」のチェックがあります。初回導入時はオンにしてください。2 回目以降のメニュー更新ではオフにすると、ファイルが `ota_1` より手前で終わるため、スロットのアプリ、NVS（Wi-Fi 設定、スロット記録、アプリが保存した設定）、`storage` が残ります。M5Burner にアップロードしたバージョンは公開前に M5Stack の審査を受けます。
 

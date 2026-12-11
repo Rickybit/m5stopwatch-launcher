@@ -360,6 +360,194 @@ class PublishToFolderTest(unittest.TestCase):
                                                "--store", str(folder), "--env-file", str(empty_env)]), 1)
 
 
+class MenuAndKeysTest(unittest.TestCase):
+    """The menu release and key revocations that catalog.json carries to watches."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.store = server.Store(self.dir / "store")
+        self.store.init()
+        self.empty_env = self.dir / "empty.env"
+        self.empty_env.write_text("")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def commits(self) -> int:
+        return int(self.store.git("rev-list", "--count", "HEAD").strip())
+
+    def keygen(self, name: str) -> tuple[Path, str]:
+        key = self.dir / "keys" / f"{name}.pem"
+        public = server.keygen(key)
+        return key, server.store_keys.key_id(public)
+
+    def cli(self, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"APPSTORE_SIGNING_KEY": ""}), redirect_stdout(out), redirect_stderr(err):
+            rc = server.main(["--env-file", str(self.empty_env), "--store", str(self.store.root), *args])
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_repository_keys(self):
+        """store_keys.pem parses into distinct ids, the same ones the menu build compiles in."""
+        text = (Path(__file__).parent / "store_keys.pem").read_text()
+        pems = server.store_keys.parse(text)
+        self.assertGreaterEqual(len(pems), 2)
+        ids = [server.store_keys.key_id(p) for p in pems]
+        self.assertEqual(len(set(ids)), len(ids))
+        self.assertTrue(all(server.store_keys.ID_RE.match(k) for k in ids))
+        self.assertEqual(server.read_key_ids(Path(__file__).parent / "store_keys.pem"), ids)
+        with self.assertRaises(ValueError):
+            server.store_keys.key_id("-----BEGIN PUBLIC KEY-----\n@@@\n-----END PUBLIC KEY-----")
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_key_id_is_sha256_of_der(self):
+        key, kid = self.keygen("main")
+        der = subprocess.run(["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"],
+                             capture_output=True, check=True).stdout
+        self.assertEqual(kid, hashlib.sha256(der).hexdigest())
+        self.assertEqual(server.store_keys.key_id(server.public_key_of(key)), kid)
+
+    def test_catalog_fields(self):
+        doc = json.loads(self.store.catalog_json())
+        self.assertNotIn("menu", doc)  # old watches never see fields a store does not use
+        self.assertNotIn("revoked_keys", doc)
+
+        before = self.commits()
+        self.assertEqual(self.store.set_menu_release("v0.3.0", 1800000000), {"version": "v0.3.0", "build": 1800000000})
+        self.assertEqual(self.commits(), before + 1)
+        self.store.set_menu_release("v0.3.0", 1800000000)  # unchanged: no commit
+        self.assertEqual(self.commits(), before + 1)
+        with self.assertRaises(server.Conflict):  # never announces an older menu
+            self.store.set_menu_release("v0.2.9", 1700000000)
+        for bad in (("", 1), ("v 1", 1), ("x" * 41, 1), ("v1", 0), ("v1", True), ("v1", "1800000000"), ("v1", 2**32)):
+            with self.assertRaises(server.StoreError):
+                self.store.set_menu_release(*bad)
+        self.store.set_menu_release("v0.4.0", 1800000500)
+
+        a, b = "a" * 64, "b" * 64
+        with self.assertRaises(server.StoreError):
+            self.store.revoke_keys(["A" * 64])
+        self.assertEqual(self.store.revoke_keys([a]), [a])
+        self.assertEqual(self.store.revoke_keys([a, b, b]), [b])
+        self.assertEqual(self.store.revoke_keys([a]), [])  # already revoked: no commit
+        doc = json.loads(self.store.catalog_json())
+        self.assertEqual(list(doc)[:3], ["format", "generated", "serial"])
+        self.assertEqual(doc["menu"], {"version": "v0.4.0", "build": 1800000500})
+        self.assertEqual(doc["revoked_keys"], [a, b])
+        self.assertEqual(doc["format"], 1)  # old menus ignore the new fields
+        self.assertEqual(self.store.git("log", "-1", "--format=%s").strip(), f"Revoke store key {b[:12]}")
+
+        # A file edited by hand into something unreadable stops the catalog instead of dropping it.
+        (self.store.root / "revoked_keys.json").write_text('{"revoked": ["not-an-id"]}')
+        with self.assertRaises(server.StoreError):
+            self.store.catalog_json()
+        (self.store.root / "revoked_keys.json").write_text(json.dumps({"revoked": [a, b]}))
+        (self.store.root / "menu.json").write_text("{")
+        with self.assertRaises(server.StoreError):
+            self.store.catalog_json()
+
+    def test_menu_command(self):
+        release = self.dir / "stopwatch-menu-v0.3.0.json"
+        release.write_text(json.dumps({"version": "v0.3.0", "build": 1800000000, "file": "x.bin", "size": 1,
+                                       "sha256": "0" * 64}))
+        rc, out, _ = self.cli("menu", str(release))
+        self.assertEqual(rc, 0)
+        self.assertIn("v0.3.0", out)
+        self.assertEqual(self.store.menu_release(), {"version": "v0.3.0", "build": 1800000000})
+        release.write_text(json.dumps({"version": "v0.2.0", "build": 1700000000}))
+        rc, _, err = self.cli("menu", str(release))
+        self.assertEqual(rc, 1)
+        self.assertIn("newer", err)
+        release.write_text("[]")
+        self.assertEqual(self.cli("menu", str(release))[0], 1)
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_signing_key_checks(self):
+        main, main_id = self.keygen("main")
+        spare, spare_id = self.keygen("spare")
+        stray, stray_id = self.keygen("stray")
+        keys_file = self.dir / "store_keys.pem"
+        keys_file.write_text(server.public_key_of(main) + server.public_key_of(spare))
+        self.store.publish("avatar", "1.0", make_image())
+
+        self.assertEqual(self.store.check_signing_key(spare, keys_file), (spare_id, []))
+        self.store.revoke_keys([main_id])
+        self.assertEqual(self.store.check_signing_key(spare, keys_file)[1], [])  # the spare can revoke the main key
+        with self.assertRaises(server.StoreError):  # watches would refuse every catalog
+            self.store.check_signing_key(main, keys_file)
+        r = self.store.export(self.dir / "site", spare, keys_file=keys_file)
+        self.assertEqual((r["signed"], r["warnings"]), (True, []))
+        with self.assertRaises(server.StoreError):
+            self.store.export(self.dir / "site", main, keys_file=keys_file)
+
+        other = server.Store(self.dir / "other")
+        other.init()
+        other.revoke_keys([spare_id, "c" * 64])
+        warnings = other.check_signing_key(main, keys_file)[1]
+        self.assertEqual(len(warnings), 2)  # the main key cannot revoke the spare; "ccc..." is no key of the menu
+        self.assertIn("listed before it", warnings[0])
+        self.assertIn("not in", warnings[1])
+        warnings = other.check_signing_key(stray, keys_file)[1]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("refuse this catalog", warnings[0])
+        self.assertEqual(other.check_signing_key(stray, self.dir / "missing.pem"), (stray_id, []))
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_revoked_key_stops_signing_on_http(self):
+        key, kid = self.keygen("main")
+        httpd = server.make_server(self.store, "127.0.0.1", 0, "", "", str(key))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        try:
+            with urllib.request.urlopen(base + "/catalog.sig", timeout=10) as r:
+                self.assertEqual(r.status, 200)
+            self.store.revoke_keys([kid])
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(base + "/catalog.sig", timeout=10)
+            self.assertEqual(e.exception.code, 409)
+            e.exception.close()
+            with urllib.request.urlopen(base + "/catalog.json", timeout=10) as r:
+                self.assertEqual(json.loads(r.read())["revoked_keys"], [kid])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_keys_and_revoke_commands(self):
+        main, main_id = self.keygen("main")
+        spare, spare_id = self.keygen("spare")
+        keys_file = self.dir / "store_keys.pem"
+        keys_file.write_text(server.public_key_of(main) + server.public_key_of(spare))
+        public = self.dir / "main.pub.pem"
+        public.write_text(server.public_key_of(main))
+
+        self.assertEqual(server.resolve_key(str(public), keys_file), main_id)
+        self.assertEqual(server.resolve_key(str(main), keys_file), main_id)  # its private key
+        self.assertEqual(server.resolve_key(main_id.upper(), keys_file), main_id)
+        self.assertEqual(server.resolve_key(main_id[:12], keys_file), main_id)
+        for bad in (str(keys_file), "abc", "0" * 12 if not main_id.startswith("0" * 12) else "f" * 12,
+                    str(self.dir / "nothing")):
+            with self.assertRaises(server.StoreError):
+                server.resolve_key(bad, keys_file)
+
+        rc, out, err = self.cli("revoke-key", main_id[:12], "--keys", str(keys_file))
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn(f"revoked key {main_id[:12]}", out)
+        self.assertEqual(self.store.revoked_keys(), [main_id])
+        rc, out, _ = self.cli("revoke-key", str(public), "--keys", str(keys_file))
+        self.assertEqual(rc, 0)
+        self.assertIn("already revoked", out)
+        rc, _, err = self.cli("revoke-key", spare_id, "--keys", str(keys_file))  # the last key
+        self.assertEqual(rc, 0)
+        self.assertIn("no catalog can revoke it", err)
+
+        rc, out, _ = self.cli("keys", "--keys", str(keys_file))
+        self.assertEqual(rc, 0)
+        self.assertIn(f"1. {main_id[:12]}  revoked", out)
+        self.assertIn(f"2. {spare_id[:12]}  revoked", out)
+
+
 class LeakCheckTest(unittest.TestCase):
     def test_scan_bytes_catches_paths_env_and_secrets(self):
         # Public keys, mbedtls's null-terminated parser strings, and URL paths must not false-positive.
@@ -478,18 +666,29 @@ class LeakCheckTest(unittest.TestCase):
             good_hdr.write_text(
                 '#define APPSTORE_URL "https://example.pages.dev"\n'
                 '#define APPSTORE_TOKEN ""\n'
-                '"-----BEGIN PUBLIC KEY-----\\nAAA\\n-----END PUBLIC KEY-----\\n"\n'
-                '"-----BEGIN PUBLIC KEY-----\\nBBB\\n-----END PUBLIC KEY-----\\n"\n'
+                '#define MENU_VERSION "v0.3.0"\n'
+                "#define MENU_BUILD 1800000000u\n"
+                '    "-----BEGIN PUBLIC KEY-----\\nAAA\\n-----END PUBLIC KEY-----\\n",\n'
+                '    "-----BEGIN PUBLIC KEY-----\\nBBB\\n-----END PUBLIC KEY-----\\n",\n'
+                f'    "{"a" * 64}",\n'
+                f'    "{"b" * 64}",\n'
             )
             self.assertEqual(
                 public_build.verify_public_outputs(good_bin, good_hdr, "https://example.pages.dev/", min_keys=2),
                 [],
             )
+            self.assertEqual(public_build.menu_release(good_hdr.read_text()), ("v0.3.0", 1800000000))
 
-            bad_hdr = tmp / "bad.h"
+            bad_hdr = tmp / "bad.h"  # LAN URL, token, no key, no menu version
             bad_hdr.write_text('#define APPSTORE_URL "http://192.168.1.2:8770"\n#define APPSTORE_TOKEN "tok"\n')
             errs = public_build.verify_public_outputs(good_bin, bad_hdr, "https://example.pages.dev", min_keys=1)
-            self.assertEqual(len(errs), 3)
+            self.assertEqual(len(errs), 4)
+
+            no_ids = tmp / "no_ids.h"  # keys without their ids
+            no_ids.write_text("\n".join(line for line in good_hdr.read_text().splitlines() if "aaaa" not in line))
+            errs = public_build.verify_public_outputs(good_bin, no_ids, "https://example.pages.dev", min_keys=1)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("key id", errs[0])
 
             huge_bin = tmp / "huge.bin"
             with huge_bin.open("wb") as f:

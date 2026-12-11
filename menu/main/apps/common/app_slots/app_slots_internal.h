@@ -19,7 +19,7 @@ namespace app_slots {
 namespace detail {
 
 constexpr const char* Tag          = "AppSlots";
-constexpr const char* NvsNamespace = "appslots";  // slot records and catalog serials
+constexpr const char* NvsNamespace = "appslots";  // slot records, catalog serials, revoked keys
 constexpr size_t ChunkSize         = 4096;        // HTTP buffer and flash write piece
 
 std::string to_hex(const uint8_t* data, size_t len);
@@ -45,8 +45,15 @@ std::vector<Entry> parse_entries(JsonArrayConst array);
 bool load_meta(const std::string& label, SlotMeta& meta);
 void save_meta(const std::string& label, const SlotMeta& meta);
 void erase_meta(const std::string& label);
-/* Refuses a signed catalog older than one already read from the same store. */
-bool check_serial(const Store& store, uint32_t serial, std::string& error);
+/* For a catalog whose signature checked out with built-in key `signer`, in one NVS session:
+ *  1. refuses it when that key has been revoked;
+ *  2. records the revocations it makes (`revokes`, key ids); a catalog can revoke only keys
+ *     listed before its own in store_keys.pem, and a revocation is never taken back;
+ *  3. refuses it when it is older (`serial`) than one already read from the same store. A
+ *     serial recorded from a catalog of a since-revoked key no longer counts.
+ * Any NVS error refuses the catalog. */
+bool accept_signed_catalog(const Store& store, int signer, const std::vector<std::string>& revokes, uint32_t serial,
+                           std::string& error);
 
 /* ------------------------------------------------- app_slots_http.cpp ---- */
 /* GET with redirects followed. `contentLength` is 0 when the answer has none (chunked). */
@@ -58,9 +65,16 @@ std::string http_error(esp_http_client_handle_t client, int status);
 /* GET a small file. 404 is returned as a status, not as an error. */
 bool fetch_small(const Store& store, const std::string& path, size_t limit, std::string& body, int& status,
                  std::string& error);
+/* The store keys built into this menu (appstore/store_keys.pem, in its order). */
 int count_store_keys();
-/* ECDSA P-256 / SHA-256 signature (DER) of `body` by one of the store's keys. */
-bool verify_catalog(const std::string& body, const std::string& sig);
+/* Key `index`'s id: SHA-256 (64 hex digits) of its DER public key (appstore/store_keys.py). */
+const char* store_key_id(int index);
+/* The index of the built-in key whose ECDSA P-256 / SHA-256 signature (DER) of `body`
+ * `sig` is, revoked or not; -1 when it is none of them. */
+int verify_catalog(const std::string& body, const std::string& sig);
+/* This menu: `git describe` of its source, and the commit time (0: unknown). */
+const char* menu_version();
+uint32_t menu_build();
 
 /* Closes the connection when it goes out of scope. */
 struct HttpClientCloser {

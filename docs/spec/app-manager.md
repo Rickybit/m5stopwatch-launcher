@@ -50,13 +50,14 @@ Entry icons are built in: `avatar` (the eyes), `mac_pad`, and a tile with a down
 
 | Screen | Contents |
 |---|---|
-| Home | `App slots`: one line per slot (`1. Avatar 0.3.0`, `2. Empty (2.0 MB)`). `Store`: `Browse apps`, `Reload list` |
+| Home | `Menu`: `Update to <version>`, only when the app list announces a newer menu (see [Menu updates](#menu-updates)). `App slots`: one line per slot (`1. Avatar 0.3.0`, `2. Empty (2.0 MB)`). `Store`: `Browse apps`, `Reload list` |
+| Menu update | `Menu <latest> is out. This watch has <running>.` and how to install it with M5Burner with Erase off; tapping goes back |
 | Slot | `Open <entry>` for each launch entry, `Update to <latest>` (when the store has a newer version), `Reinstall <version>`, `Other versions`, `Delete`; an empty slot shows `Install an app` |
 | Store | one line per app with its latest version |
 | App | its versions (newest first, at most 10) with size; `(in N)` marks the version installed in slot N |
 | Installing | `Connecting`, then `Downloading` and `Writing ota_1`, each with a progress bar and `<done> / <total> KB` under its name (`Writing ota_1` alone when the image is streamed); going back does nothing until it ends |
 
-Holding both keys (yellow and blue) goes back one screen, and leaves the App Manager from Home, as in the other menu apps. Going back while the app list loads leaves it loading in the background; opening a store page again waits for it. The app list is loaded once per boot (and again with `Reload list`), so `Update to` shows only after a store page or `Reload list` has loaded it. Store and Wi-Fi errors are shown on screen; tapping goes back.
+Holding both keys (yellow and blue) goes back one screen, and leaves the App Manager from Home, as in the other menu apps. Going back while the app list loads leaves it loading in the background; opening a store page again waits for it. The app list is loaded once per boot (and again with `Reload list`), so `Update to` (of a slot or of the menu) shows only after a store page or `Reload list` has loaded it. Store and Wi-Fi errors are shown on screen; tapping goes back.
 
 The App Manager needs Wi-Fi. If Wi-Fi is off or not connected it offers `Turn on Wi-Fi` (the same setting as Settings > Wi-Fi) and `Try again`.
 
@@ -78,7 +79,42 @@ Redirects (301, 302, 303, 307, 308) are followed up to five times; an https URL 
 1. `GET <store>/catalog.json` (at most 256 KB). A `format` higher than 1 is refused (`The store's catalog is newer than this menu`). Because M5Burner releases are not updated over Wi-Fi, public stores must stay compatible with `format: 1`.
 2. `GET <store>/catalog.sig`: an ECDSA P-256 / SHA-256 signature (DER) of the exact bytes of `catalog.json`. It must verify with one of the public keys built into the menu. Errors: `The store's catalog is not signed`, `The catalog's signature does not match this menu's store key`, `This menu was built without the store's key`.
 3. The catalog's SHA-256 values then vouch for the images: a signed catalog makes the host (and anyone between it and the watch) unable to swap an image unnoticed.
-4. A signature never expires, so a host could send an old signed catalog again, for example to bring back a version the store has deleted. The catalog's `serial` (the time of the store's last change, in seconds) guards against this: the watch keeps the highest serial it has read from each store (NVS `appslots` / `cat<8 hex digits of the SHA-256 of the store URL>`, one entry per store) and refuses a signed catalog with a lower one (`The store sent an older app list than this watch has already seen`). A catalog without `serial` counts as 0, so it is accepted only until the watch has read one with a serial. Unsigned LAN catalogs are not checked. A host can still keep sending the newest catalog the watch has seen, which hides later changes; only an expiry date would catch that, and it would mean re-signing on a schedule.
+4. A signature never expires, so a host could send an old signed catalog again, for example to bring back a version the store has deleted. The catalog's `serial` (the time of the store's last change, in seconds) guards against this: the watch keeps the highest serial it has read from each store (NVS `appslots` / `cat<8 hex digits of the SHA-256 of the store URL>`, one entry per store) and refuses a signed catalog with a lower one (`The store sent an older app list than this watch has already seen`). It also keeps which key signed that catalog (`cak<same 8 hex digits>`, the key's [short id](#signing-keys-and-revocation)). A catalog without `serial` counts as 0, so it is accepted only until the watch has read one with a serial. Unsigned LAN catalogs are not checked. A host can still keep sending the newest catalog the watch has seen, which hides later changes; only an expiry date would catch that, and it would mean re-signing on a schedule.
+5. A signed catalog may revoke signing keys (`revoked_keys`), and the watch refuses a catalog signed with a key it has seen revoked (`The store's catalog is signed with a key this watch no longer trusts`). See [Signing keys and revocation](#signing-keys-and-revocation).
+6. A signed or unsigned catalog may announce the newest menu (`menu`); see [Menu updates](#menu-updates).
+
+Fields of `catalog.json` that a menu does not know are ignored, so `menu` and `revoked_keys` were added without changing `format`: older menus read the same catalog and skip them.
+
+### Menu updates
+
+The menu does not update itself over Wi-Fi: a menu update is written with M5Burner (or esptool) over USB, which also keeps the recovery path (Button A at power-on boots `ota_0`) working whatever an app did. The App Manager only tells the user that there is one.
+
+Each menu build has a version and a build number, compiled in by `menu/scripts/env_config.py`: `MENU_VERSION` is `git describe --tags --always --dirty` of the repository, `MENU_BUILD` the commit time of its source in seconds (`0` outside a git checkout). The store announces the newest public menu with the same two values:
+
+```json
+"menu": {"version": "v0.3.0", "build": 1800000000}
+```
+
+When `menu.build` is higher than the running menu's `MENU_BUILD`, Home shows `Menu` > `Update to <version>`. A menu with `MENU_BUILD` 0 (built without git) never shows it. A `version` that is not 1 to 40 printable ASCII characters, or a `build` of 0, is ignored. Because the notice changes nothing on the watch, it is read from unsigned LAN catalogs too.
+
+### Signing keys and revocation
+
+Each public key in `appstore/store_keys.pem` has an id: the SHA-256 of its DER `SubjectPublicKeyInfo` (the base64 body of the PEM), 64 hex digits; its first 12 are the short id that tools show and NVS uses. `env_config.py` compiles the keys and their ids into the menu in the order of the file (`appstore/store_keys.py` computes the ids).
+
+A signed catalog can list ids that the watch must stop trusting:
+
+```json
+"revoked_keys": ["<64 hex digits>", ...]
+```
+
+The watch records each one it applies in NVS `appslots` / `rk<short id>` (a `u8` 1). This is permanent and shared by all stores: no catalog can take a revocation back, and a later menu update keeps it (NVS is not erased). The rules:
+
+- A revocation counts only in a catalog whose signature verified with a key the watch still trusts. Unsigned catalogs cannot revoke.
+- **A key can revoke only the keys listed before it in `store_keys.pem`.** A catalog signed with the second key can revoke the first; one signed with the first can revoke nothing. Revoking itself, a later key or an id not built into the menu is ignored (and logged). So whoever has a leaked key cannot revoke the keys meant to replace it, and the last key in the file can never be revoked.
+- A catalog signed with a revoked key is refused.
+- The highest serial stops counting when the catalog it came from was signed with a key revoked since (its `cak` entry), or when it was saved by an older menu that did not note the key and any key has been revoked. Whoever had the leaked key could have sent a serial far in the future to lock watches out of the real store's catalogs.
+
+So `store_keys.pem` only grows at the end and is never reordered: the first key signs, the second is a spare that is kept offline. If the first leaks, sign with the spare and revoke the first ([Replacing a leaked key](#replacing-a-leaked-key)). Then add a new spare at the end of the file and ship a menu with it, so that there is again a key that can revoke the one now signing.
 
 ### Install
 
@@ -182,6 +218,8 @@ If the firewall is on: `sudo ufw allow from 192.168.0.0/16 to any port 8770 prot
   <id>/app.json             {"name": "Avatar", "icon": "avatar", "entries": [{"name", "mode", "icon"}]}
   <id>/<version>.bin
   <id>/<version>.json       {"version", "seq", "size", "sha256", "digest", "project", "built", "idf", "source", "notes", "published"}
+  menu.json                 {"version", "build"}: the menu the catalog announces (server.py menu)
+  revoked_keys.json         {"revoked": [<key id>, ...]}: the keys the catalog revokes (server.py revoke-key)
 ```
 
 | Change | git |
@@ -189,6 +227,8 @@ If the firewall is on: `sudo ufw allow from 192.168.0.0/16 to any port 8770 prot
 | publish | commit `Publish <id> <version>` (the notes, if any, in the body) and tag `<id>/<version>` |
 | delete | commit `Delete <id> <version>`; the tag stays |
 | restore | commit `Restore <id> <version>` (files checked out from the tag) |
+| `menu` | commit `Announce menu <version>` (writes `menu.json`) |
+| `revoke-key` | commit `Revoke store key <short id>` (adds to `revoked_keys.json`) |
 
 A version string can be published only once, also after it was deleted; a deleted version is brought back with `restore`. `seq` orders the versions of an app: the newest publish has the highest number, and the catalog's `latest` is the highest `seq` that is in the store.
 
@@ -205,7 +245,12 @@ python3 server.py delete <id> <version>
 python3 server.py restore <id> <version>
 python3 server.py export <dir>     # the static store for Cloudflare Pages
 python3 server.py keygen <key.pem> # a signing key; prints the public key
+python3 server.py keys             # the keys in store_keys.pem, their short ids, which are revoked
+python3 server.py revoke-key <key> # a PEM file (public or private) or an id (12+ hex digits)
+python3 server.py menu <release.json>  # announce a menu release (written by tools/public_build.py)
 ```
+
+`keys` and `revoke-key` read `appstore/store_keys.pem` (`--keys FILE` for another). `revoke-key` warns when the key is not in that file, or is its last key (no catalog can revoke it). `menu` refuses a release with a lower build than the one announced; announcing the same one again changes nothing. Both take effect on watches from the next `export` (or at once from `serve`).
 
 `--store DIR` and `--env-file FILE` go before the command. The store is an ordinary git repository, so `git -C ~/m5-appstore/apps log`, `git show <id>/<version>:<id>/<version>.bin > old.bin` and so on also work. Images are a few MB each; a store with a few hundred versions is around a GB.
 
@@ -214,8 +259,8 @@ python3 server.py keygen <key.pem> # a signing key; prints the public key
 | Method | Path | Token | Answer |
 |---|---|---|---|
 | `GET` | `/` | none | `m5 appstore ok` |
-| `GET` | `/catalog.json` | read | `{"format": 1, "generated", "serial", "apps": [...]}`: the catalog the watch reads, 10 versions per app, the same bytes until the store changes. `generated` and `serial` are the time of the last commit (ISO 8601 and seconds) |
-| `GET` | `/catalog.sig` | read | its signature (`404` without `APPSTORE_SIGNING_KEY`) |
+| `GET` | `/catalog.json` | read | `{"format": 1, "generated", "serial", "menu", "revoked_keys", "apps": [...]}`: the catalog the watch reads, 10 versions per app, the same bytes until the store changes. `generated` and `serial` are the time of the last commit (ISO 8601 and seconds); `menu` and `revoked_keys` only when the store has them |
+| `GET` | `/catalog.sig` | read | its signature (`404` without `APPSTORE_SIGNING_KEY`, `409` when the store has revoked that key) |
 | `GET` | `/api/apps?limit=N` | read | `{"apps": [{"id", "name", "icon", "entries", "latest", "versions": [{..., "url"}]}]}`, newest version first, at most `N` per app (all without `limit`). The watch asks for 10. |
 | `GET` | `/apps/<id>/<version>.bin` | read | the image |
 | `PUT` | `/api/apps/<id>/<version>?name=&icon=&entries=&notes=&source=` | admin | body: the image. `201` with the version's record |
@@ -274,7 +319,19 @@ The public store is a static folder on Cloudflare Pages (`<project>.pages.dev`):
 python3 appstore/server.py keygen ~/.config/m5-appstore/signing.pem > appstore/store_keys.pem
 ```
 
-The private key never goes into the repository; set `APPSTORE_SIGNING_KEY` to its path where `export` runs. `appstore/store_keys.pem` (public) is committed and built into the menu. To change keys later, add the new public key to the file next to the old one, ship a menu with both, and only then sign with the new key: the menu cannot update itself over the air.
+The private key never goes into the repository; set `APPSTORE_SIGNING_KEY` to its path where `export` runs. `appstore/store_keys.pem` (public) is committed and built into the menu. Make a second key the same way, append its public key to `store_keys.pem` (`>>`), and keep its private key offline: it is the spare that can [revoke](#signing-keys-and-revocation) the first. Never reorder the file. To add a key later, append it, ship a menu with it, and only then sign with it: the menu cannot update itself over the air.
+
+### Replacing a leaked key
+
+If the signing key (the first in `store_keys.pem`) leaks:
+
+```sh
+python3 appstore/server.py --store ~/m5-appstore/apps revoke-key <leaked key or its id>
+APPSTORE_SIGNING_KEY=<spare key> python3 appstore/server.py --store ~/m5-appstore/apps export ~/m5-appstore/site
+npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
+```
+
+Each watch stops trusting the leaked key once it reads this catalog. `export` refuses to sign with a key the store has revoked, and warns when watches built from `store_keys.pem` would ignore a revocation (a revoked key listed after the signing key, or not in the file) or the whole catalog (a signing key not in the file). Then make a new spare, append it to `store_keys.pem`, and publish a menu with it. A watch that never reads the store until the leaked key is used against it still trusts that key: revocation only reaches watches that read the catalog.
 
 ### Publishing
 
@@ -284,7 +341,7 @@ python3 appstore/server.py --store ~/m5-appstore/apps export ~/m5-appstore/site 
 npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
 ```
 
-`export` refuses a folder it did not write, a store whose catalog is older (lower `serial`) than the one already in the folder (watches that read the newer one would refuse it), and any image that fails `leak_check.scan_bytes` (so a LAN build published with `--allow-leaks` cannot slip into the public site). Always export the public store from the same store folder. Wrangler needs a Cloudflare account (`npx wrangler login`, or `CLOUDFLARE_API_TOKEN` with the Pages Edit permission); a deploy replaces the whole site and uploads only files that changed.
+`export` refuses a folder it did not write, a signing key the store has revoked, a store whose catalog is older (lower `serial`) than the one already in the folder (watches that read the newer one would refuse it), and any image that fails `leak_check.scan_bytes` (so a LAN build published with `--allow-leaks` cannot slip into the public site). Always export the public store from the same store folder. Wrangler needs a Cloudflare account (`npx wrangler login`, or `CLOUDFLARE_API_TOKEN` with the Pages Edit permission); a deploy replaces the whole site and uploads only files that changed.
 
 ### Public builds and M5Burner
 
@@ -297,6 +354,9 @@ builds the menu from an empty settings file (no store token or LAN address; the 
 | File | Goes to |
 |---|---|
 | `stopwatch-menu-<version>.bin` | M5Burner (web: https://burner.m5stack.com, device StopWatch). One file written at `0x0`: bootloader, partition table and menu (`firmware.factory.bin`), ending before `ota_1`. |
+| `stopwatch-menu-<version>.json` | `{"version", "build", "file", "size", "sha256"}`: once the version is public on M5Burner, `python3 appstore/server.py menu dist/stopwatch-menu-<version>.json`, export and deploy, and watches with an older menu show [the update](#menu-updates). |
+
+`<version>` is `git describe` and the build the commit time of the source, so a public build needs a git checkout (it fails with `MENU_BUILD` 0); tag the commit before a release (`git tag v0.3.0`) so that the version is readable.
 
 M5Burner's browser flashing (Chrome or Edge) writes the file at `0x0` and offers **Erase whole flash before burning**: keep it on for the first install. For a later menu update turn it off: the file ends before `ota_1`, so the apps in the slots, NVS (Wi-Fi settings, slot records and what the apps saved) and `storage` stay. Each version uploaded to M5Burner is reviewed by M5Stack before it is public.
 

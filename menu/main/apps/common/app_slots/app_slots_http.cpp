@@ -209,13 +209,20 @@ int count_store_keys()
     return n;
 }
 
+const char* store_key_id(int index)
+{
+    static_assert(sizeof(APPSTORE_PUBLIC_KEY_IDS) == sizeof(APPSTORE_PUBLIC_KEYS),
+                  "appstore_config.h: one id per key (scripts/env_config.py)");
+    return index >= 0 && index < count_store_keys() ? APPSTORE_PUBLIC_KEY_IDS[index] : "";
+}
+
 /* catalog.sig: an ECDSA P-256 / SHA-256 signature (DER) of catalog.json by one of the
  * store's keys, made by appstore/server.py. */
-bool verify_catalog(const std::string& body, const std::string& sig)
+int verify_catalog(const std::string& body, const std::string& sig)
 {
     uint8_t hash[32];
     if (mbedtls_sha256(reinterpret_cast<const unsigned char*>(body.data()), body.size(), hash, 0) != 0) {
-        return false;
+        return -1;
     }
     for (int i = 0; APPSTORE_PUBLIC_KEYS[i] != nullptr; ++i) {
         const char* pem = APPSTORE_PUBLIC_KEYS[i];
@@ -227,10 +234,20 @@ bool verify_catalog(const std::string& body, const std::string& sig)
                                     reinterpret_cast<const unsigned char*>(sig.data()), sig.size()) == 0;
         mbedtls_pk_free(&pk);
         if (ok) {
-            return true;
+            return i;
         }
     }
-    return false;
+    return -1;
+}
+
+const char* menu_version()
+{
+    return MENU_VERSION;
+}
+
+uint32_t menu_build()
+{
+    return MENU_BUILD;
 }
 
 }  // namespace detail

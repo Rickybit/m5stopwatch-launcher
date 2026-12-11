@@ -22,6 +22,7 @@ M5Stack StopWatch 用の非公式ランチャーとアプリストアです。Wi
 - The menu is M5Stack's StopWatch demo launcher with an **Apps** entry (the App Manager). It keeps up to three apps in the slots `ota_1` (4 MiB), `ota_2` and `ota_3` (2 MiB each), and adds a launcher entry for each.
 - The store is a git repository with every published version (`appstore/server.py`). It can be served on the LAN, or exported as a static site to Cloudflare Pages.
 - The watch checks the catalog's ECDSA signature with the public keys built into the menu (`appstore/store_keys.pem`), and every image's SHA-256 against the catalog.
+- The menu itself is updated only over USB (M5Burner). The catalog can announce a new menu, which the App Manager shows, and a catalog signed with the spare key can revoke a leaked signing key (`server.py revoke-key`) without a USB update.
 
 Details: [docs/spec/app-manager.md](docs/spec/app-manager.md).
 

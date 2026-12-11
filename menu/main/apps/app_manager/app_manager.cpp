@@ -213,7 +213,25 @@ void AppManager::show_home()
         }));
     }
 
-    show_menu({{"App slots", slot_items}, {"Store", store_items}}, nullptr);
+    std::vector<MenuSection> sections;
+    app_slots::MenuRelease latest;
+    if (app_slots::menuUpdateAvailable(latest)) {
+        auto open = [this, latest]() { show_menu_update(latest); };
+        sections.push_back({"Menu", {item("Update to " + latest.version, open)}});
+    }
+    sections.push_back({"App slots", slot_items});
+    sections.push_back({"Store", store_items});
+    show_menu(std::move(sections), nullptr);
+}
+
+/* The menu does not update itself over Wi-Fi (docs/spec/app-manager.md): say how. */
+void AppManager::show_menu_update(const app_slots::MenuRelease& latest)
+{
+    show_info("Menu update",
+              fmt::format("Menu {} is out. This watch has {}.\nInstall it with M5Burner (burner.m5stack.com, "
+                          "StopWatch) and turn Erase off: apps and settings stay.",
+                          latest.version, app_slots::runningMenu().version),
+              [this]() { show_home(); });
 }
 
 void AppManager::show_slot(int index)
