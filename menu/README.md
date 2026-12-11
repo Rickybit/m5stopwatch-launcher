@@ -1,5 +1,7 @@
 ## Changes in this repository
 
+[日本語](README.ja.md)
+
 This folder is the upstream [M5StopWatch-UserDemo](https://github.com/m5stack/M5StopWatch-UserDemo) (MIT, see `LICENSE`) with these changes. The upstream README follows below.
 
 - Removed `.github/` (upstream's own workflows).

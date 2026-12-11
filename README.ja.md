@@ -22,7 +22,7 @@ M5Stack StopWatch 用の非公式ランチャーとアプリストアです。Wi
 - 時計はランチャーに組み込んだ公開鍵（`appstore/store_keys.pem`）でカタログの ECDSA 署名を検証し、各アプリ本体の SHA-256 をカタログの値と照合します。また、署名付きカタログの `serial` を NVS に記録し、以前読み込んだものより古いカタログは拒否します。
 - アプリのダウンロード時は画像をいったん PSRAM に読み込んでサイズ、SHA-256、ESP32-S3 イメージヘッダを検証してからフラッシュに書き込みます。通信切断や検証失敗が起きても、スロットにすでに入っているアプリは消えません（PSRAM の空きが足りない場合だけ従来のストリーミング書き込みに切り替わります）。
 
-詳しい仕様は [docs/spec/app-manager.md](docs/spec/app-manager.md) にまとめています。
+詳しい仕様は [docs/spec/app-manager.ja.md](docs/spec/app-manager.ja.md) にまとめています。
 
 ## 主な機能と安全対策
 
@@ -46,7 +46,7 @@ pio run -d menu -t upload --upload-port <PORT>
 
 `<PORT>` には時計の USB シリアルポート（例: `/dev/cu.usbmodem1101`）を指定します。このコマンドでブートローダー、パーティションテーブル、ランチャー本体をまとめて書き込みます。
 
-パーティションテーブルは M5Stack 純正ファームウェアと異なるため、初回のみスロット、NVS、`storage` 領域を消去してから書き込んでください。詳しい手順は [既存ウォッチからの移行](docs/spec/app-manager.md#moving-an-existing-watch-to-this-layout) にあります。M5Burner で「Erase whole flash」をオンにして書き込む場合も同じ扱いになります。
+パーティションテーブルは M5Stack 純正ファームウェアと異なるため、初回のみスロット、NVS、`storage` 領域を消去してから書き込んでください。詳しい手順は [既存ウォッチからの移行](docs/spec/app-manager.ja.md#既存ウォッチからの移行) にあります。M5Burner で「Erase whole flash」をオンにして書き込む場合も同じ扱いになります。
 
 ### Wi-Fi とストア URL の設定
 
@@ -73,10 +73,10 @@ python3 appstore/server.py --store ~/m5-appstore/apps export ~/m5-appstore/site 
 npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
 ```
 
-自宅サーバーなどで動かす LAN ストア（`server.py serve`）と HTTP API の仕様は [ストアサーバー](docs/spec/app-manager.md#store-server-appstoreserverpy)、公開ストアの詳細は [Cloudflare Pages](docs/spec/app-manager.md#public-store-cloudflare-pages)、スロット向けアプリの作り方は [アプリの書き方](docs/spec/app-manager.md#writing-an-app-for-a-slot) を参照してください。カタログの上限は 256 KB（1 アプリ 10 バージョンとして約 600 バージョン）です。
+自宅サーバーなどで動かす LAN ストア（`server.py serve`）と HTTP API の仕様は [ストアサーバー](docs/spec/app-manager.ja.md#ストアサーバーappstoreserverpy)、公開ストアの詳細は [Cloudflare Pages](docs/spec/app-manager.ja.md#公開ストアcloudflare-pages)、スロット向けアプリの作り方は [アプリの書き方](docs/spec/app-manager.ja.md#スロット向けアプリの書き方) を参照してください。カタログの上限は 256 KB（1 アプリ 10 バージョンとして約 600 バージョン）です。
 
 ## クレジットとライセンス
 
-- `menu/` は M5Stack の [M5StopWatch-UserDemo](https://github.com/m5stack/M5StopWatch-UserDemo)（MIT、`menu/LICENSE`）をベースにしています。変更点の一覧は [menu/README.md](menu/README.md) にあります。
+- `menu/` は M5Stack の [M5StopWatch-UserDemo](https://github.com/m5stack/M5StopWatch-UserDemo)（MIT、`menu/LICENSE`）をベースにしています。変更点の一覧は [menu/README.ja.md](menu/README.ja.md) にあります。
 - StopWatch 向け音声チャットアバターの [n-yokomachi/m5-stopwatch-avatar](https://github.com/n-yokomachi/m5-stopwatch-avatar)（MIT）から着想を得ており、`menu/` に一部コードが残っています。
 - その他のファイルは MIT License（`LICENSE`）です。ランチャーイメージに含まれるコンポーネントとフォントは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) に記載しています。

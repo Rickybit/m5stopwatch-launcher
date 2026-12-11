@@ -1,5 +1,7 @@
 # App Manager and app store
 
+[日本語](app-manager.ja.md)
+
 The watch keeps up to three separately built programs next to the launcher menu. The launcher's **Apps** entry (the App Manager) installs them over Wi-Fi from an app store, updates and reinstalls them, and deletes them. The store keeps every version ever published in a git repository on the LAN (`appstore/server.py`); the public store is a signed static copy of it on Cloudflare Pages ([Public store](#public-store-cloudflare-pages)).
 
 ```
