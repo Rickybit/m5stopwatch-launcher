@@ -1,5 +1,7 @@
 # m5stopwatch-launcher
 
+[日本語](README.ja.md)
+
 A launcher menu with an app store for the M5Stack StopWatch: install, update and delete apps over Wi-Fi. Unofficial, not made by M5Stack.
 
 M5Stack StopWatch 用の非公式ランチャーとアプリストアです。Wi-Fi 経由でアプリを入れたり、更新したり、消したりできます。
