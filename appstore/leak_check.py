@@ -12,6 +12,11 @@ import re
 from pathlib import Path
 
 MIN_SECRET = 6  # shorter .env values are too noisy to search for in binaries
+# .env settings and values that say nothing personal and do occur in clean images: the path of
+# the public keys (menu/scripts/env_config.py names the default one in the header it writes),
+# and addresses that are the same on every machine.
+PUBLIC_SETTINGS = {"APPSTORE_PUBLIC_KEYS"}
+PUBLIC_VALUES = {"0.0.0.0", "127.0.0.1", "localhost"}
 
 # Generic home-directory path patterns across macOS, Linux and Windows.
 # Negative lookbehind avoids matching URL paths like "https://example.com/home/page".
@@ -34,7 +39,8 @@ SECRET_PATTERNS = (
 
 
 def env_values(path: Path | None, min_len: int = MIN_SECRET) -> dict[str, str]:
-    """Reads KEY=VALUE pairs from a .env file, ignoring comments and short values."""
+    """The KEY=VALUE pairs of a .env file to search for: no comments, short values, or
+    settings that are not personal."""
     values: dict[str, str] = {}
     if path is None or not path.is_file():
         return values
@@ -44,8 +50,9 @@ def env_values(path: Path | None, min_len: int = MIN_SECRET) -> dict[str, str]:
             v = v.strip()
             if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
                 v = v[1:-1]
-            if len(v) >= min_len:
-                values[k.strip()] = v
+            k = k.strip()
+            if len(v) >= min_len and k not in PUBLIC_SETTINGS and v not in PUBLIC_VALUES:
+                values[k] = v
     return values
 
 
@@ -78,10 +85,12 @@ def scan_bytes(
     *,
     env_file: Path | None = None,
     env_files: list[Path] | None = None,
+    public_url: str = "",
     check_home: bool = True,
     check_secrets: bool = True,
 ) -> list[str]:
-    """Returns human-readable findings (never raw secret values) found in `data`."""
+    """Returns human-readable findings (never raw secret values) found in `data`. `public_url`
+    belongs in `data`, so a .env value that is the same URL is not a finding."""
     findings: list[str] = []
 
     files: list[Path] = []
@@ -98,6 +107,8 @@ def scan_bytes(
     found_env: set[str] = set()
     for path in files:
         for k, v in env_values(path).items():
+            if public_url and v.rstrip("/") == public_url.rstrip("/"):
+                continue
             if v.encode("utf-8") in data:
                 found_env.add(k)
     for k in sorted(found_env):

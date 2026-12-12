@@ -351,7 +351,7 @@ npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
 python3 tools/public_build.py --store-url https://<project>.pages.dev
 ```
 
-空の設定ファイルを使ってメニューをビルドし（ストアトークンや LAN アドレスを含めず、公開ストア URL と `appstore/store_keys.pem` を組み込み）、`.env` の値、ホームディレクトリのパス、秘密鍵やトークンが混入していないかを `appstore/leak_check.py`（`appstore/publish.py` でも実行）で検査したうえで `dist/` に書き出します。
+空の設定ファイルを使ってメニューをビルドし（ストアトークンや LAN アドレスを含めず、公開ストア URL と `appstore/store_keys.pem` を組み込み）、`.env` の値、ホームディレクトリのパス、秘密鍵やトークンが混入していないかを `appstore/leak_check.py`（`appstore/publish.py` でも実行）で検査したうえで `dist/` に書き出します。`APPSTORE_PUBLIC_KEYS`、`0.0.0.0`・`127.0.0.1`・`localhost` の各アドレス、公開ストアの URL と同じ `APPSTORE_URL` は、混入とみなしません。
 
 | ファイル | 提出先 |
 |---|---|

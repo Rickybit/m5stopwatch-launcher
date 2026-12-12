@@ -621,6 +621,36 @@ class LeakCheckTest(unittest.TestCase):
             findings = leak_check.scan_bytes(make_image(payload=sample))
             self.assertIn(expected, findings, f"failed to detect {expected}")
 
+    def test_settings_that_are_no_secret_are_not_searched_for(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = Path(d) / ".env"
+            env.write_text("APPSTORE_PUBLIC_KEYS=appstore/store_keys.pem\nAPPSTORE_HOST=0.0.0.0\n")
+            data = make_image(payload=b"// appstore/store_keys.pem 0.0.0.0 ")
+            self.assertEqual(leak_check.scan_bytes(data, env_file=env), [])
+            # An address of the LAN is still looked for, whatever it is set for.
+            env.write_text("APPSTORE_HOST=192.168.1.20\n")
+            self.assertEqual(leak_check.scan_bytes(make_image(payload=b"http://192.168.1.20:8770"), env_file=env),
+                             [".env:APPSTORE_HOST"])
+
+    def test_public_build_check_allows_the_public_store_url(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = Path(d) / ".env"
+            image = Path(d) / "menu.bin"
+            image.write_bytes(make_image(payload=b"https://example.pages.dev"))
+
+            def check(*args):
+                with redirect_stdout(io.StringIO()) as out:
+                    return public_build.main(["--env-file", str(env), "--check", str(image), *args]), out.getvalue()
+
+            for value in ("https://example.pages.dev", "https://example.pages.dev/"):
+                env.write_text(f"APPSTORE_URL={value}\n")
+                self.assertEqual(check("--store-url", "https://example.pages.dev/")[0], 0)
+            # A URL in .env that is not the one built in is still a finding.
+            env.write_text("APPSTORE_URL=https://example.pages.dev\n")
+            rc, out = check("--store-url", "https://other.pages.dev")
+            self.assertEqual(rc, 1)
+            self.assertIn(".env:APPSTORE_URL", out)
+
     def test_publish_refuses_leaks_unless_allowed(self):
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d) / "apps"

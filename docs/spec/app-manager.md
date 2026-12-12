@@ -351,7 +351,7 @@ npx wrangler pages deploy ~/m5-appstore/site --project-name <project>
 python3 tools/public_build.py --store-url https://<project>.pages.dev
 ```
 
-builds the menu from an empty settings file (no store token or LAN address; the public store URL and `appstore/store_keys.pem` built in), checks the image for `.env` values, home directory paths and private keys/tokens (`appstore/leak_check.py`, also run by `appstore/publish.py`), and writes to `dist/`:
+builds the menu from an empty settings file (no store token or LAN address; the public store URL and `appstore/store_keys.pem` built in), checks the image for `.env` values, home directory paths and private keys/tokens (`appstore/leak_check.py`, also run by `appstore/publish.py`), and writes to `dist/`. Not counted as leaks are `APPSTORE_PUBLIC_KEYS`, the addresses `0.0.0.0`, `127.0.0.1` and `localhost`, and an `APPSTORE_URL` that is the public store URL itself:
 
 | File | Goes to |
 |---|---|

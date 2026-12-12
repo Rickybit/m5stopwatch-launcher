@@ -71,13 +71,14 @@ def verify_public_outputs(menu_bin: Path, header: Path, store_url: str, min_keys
     return errors
 
 
-def check(files, env_file: Path) -> bool:
-    """True when no .env value, home path or secret occurs in the files. Prints key names only."""
+def check(files, env_file: Path, store_url: str = "") -> bool:
+    """True when no .env value, home path or secret occurs in the files. Prints key names only.
+    `store_url` is the public store built into them: the same URL in .env is no finding."""
     values = env_values(env_file)
     ok = True
     for f in files:
         data = Path(f).read_bytes()
-        findings = leak_check.scan_bytes(data, env_file=env_file)
+        findings = leak_check.scan_bytes(data, env_file=env_file, public_url=store_url)
         print(f"  {f}: " + (f"CONTAINS {', '.join(findings)}" if findings else "clean"))
         ok = ok and not findings
     if not values:
@@ -103,7 +104,7 @@ def main(argv=None) -> int:
     env_file = Path(args.env_file)
 
     if args.check:
-        return 0 if check(args.check, env_file) else 1
+        return 0 if check(args.check, env_file, args.store_url or "") else 1
 
     if not args.store_url or not args.store_url.startswith("https://"):
         print("error: --store-url https://... is required (the public store)", file=sys.stderr)
@@ -135,7 +136,7 @@ def main(argv=None) -> int:
     shutil.copyfile(ROOT / "menu/.pio/build/m5stack-stopwatch/firmware.factory.bin", menu)
 
     print("checking the image for .env values, home paths and secrets:")
-    if not check([menu, header], env_file):
+    if not check([menu, header], env_file, args.store_url):
         print("error: personal settings or paths ended up in the public image; do not hand it out", file=sys.stderr)
         menu.unlink()
         return 1
