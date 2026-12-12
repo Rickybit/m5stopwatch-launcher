@@ -105,6 +105,7 @@ M5Burner で StopWatch の純正ファームウェアを選び、「Erase whole 
 | `The store's catalog is not signed` など署名のエラー | インターネット上のストアは、ランチャーに組み込んだ鍵での署名が必要です。[ストアを立てる](self-host.ja.md#公開ストアcloudflare-pages) を確認してください |
 | `The store's catalog is signed with a key this watch no longer trusts` | ストアが、この時計で無効と記録した鍵でカタログに署名しています。ストア側で、有効な鍵で署名し直す必要があります |
 | `The store sent an older app list than this watch has already seen` | ストアが、時計がすでに読んだものより古い一覧を返しています。ストアの書き出しを確認します |
+| インストール後に `its name and version could not be saved` | どれかのアプリが、全アプリ共有の設定用領域（NVS）を使い切っています。入れたアプリは起動できますが、スロットにバージョンと `Update to` が出ません。NVS に空きができたあとで「Reload list」を実行すると表示されます |
 | ストアにつながらない | 時計はホスト名（mDNS など）を引けません。ストアの URL は IP アドレスで指定します |
 | アプリから戻れない | 電源を入れるときにボタン A を 3 秒押し続けます |
 

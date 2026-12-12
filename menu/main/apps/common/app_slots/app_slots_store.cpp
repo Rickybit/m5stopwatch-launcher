@@ -192,7 +192,7 @@ bool load_meta(const std::string& label, SlotMeta& meta)
     return !meta.id.empty();
 }
 
-void save_meta(const std::string& label, const SlotMeta& meta)
+esp_err_t save_meta(const std::string& label, const SlotMeta& meta)
 {
     JsonDocument doc;
     doc["id"]      = meta.id;
@@ -214,13 +214,17 @@ void save_meta(const std::string& label, const SlotMeta& meta)
     std::string text;
     serializeJson(doc, text);
     Settings settings(NvsNamespace, true);
-    settings.SetString(label, text);
+    return settings.SetString(label, text);
 }
 
-void erase_meta(const std::string& label)
+esp_err_t erase_meta(const std::string& label)
 {
+    SlotMeta meta;
+    if (!load_meta(label, meta)) {
+        return ESP_OK;  // no record; in a full NVS the namespace may not even open for writing
+    }
     Settings settings(NvsNamespace, true);
-    settings.EraseKey(label);
+    return settings.EraseKey(label);
 }
 
 /* ------------------------------------------- Signed catalogs: keys, serial ---- */

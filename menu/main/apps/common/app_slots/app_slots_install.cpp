@@ -303,7 +303,13 @@ bool check_image_header(const PsramImage& image, std::string& error)
 
 void install_done(const Slot& slot, const SlotMeta& meta, const PaceLog& pace)
 {
-    save_meta(slot.label, meta);
+    // The app itself is complete, so a record that cannot be saved is no failed install. The
+    // next catalog that is read records it (match_unknown_slots) once NVS has room.
+    if (save_meta(slot.label, meta) != ESP_OK) {
+        std::lock_guard<std::mutex> lock(_job_mutex);
+        _job.warning = "The app is ready, but its name and version could not be saved: the settings storage (NVS) "
+                       "may be full. Reload list tries again.";
+    }
     int64_t ms = pace.elapsedMs();
     mclog::tagInfo(Tag, "installed {} {} in {} ({} ms, {} KB/s)", meta.id, meta.version, slot.label, ms,
                    static_cast<uint64_t>(meta.size) * 1000 / 1024 / ms);
@@ -368,7 +374,11 @@ void write_from_psram(const Slot& slot, const SlotMeta& meta, PsramImage& image,
     }
     // From here on the old program is overwritten. Forget its record first, so that
     // a power cut midway does not leave the slot labelled as the old app.
-    erase_meta(slot.label);
+    if ((err = erase_meta(slot.label)) != ESP_OK) {
+        esp_ota_abort(ota);
+        fail_kept(slot, std::string("Cannot clear the slot's record (") + esp_err_to_name(err) + ")");
+        return;
+    }
 
     PaceLog pace("wrote");
     Sha256 check;  // of the bytes handed to the flash, against a PSRAM fault
@@ -417,7 +427,11 @@ void stream_into_slot(esp_http_client_handle_t client, const Slot& slot, const S
         fail_kept(slot, std::string("Cannot open the slot (") + esp_err_to_name(err) + ")");  // nothing written yet
         return;
     }
-    erase_meta(slot.label);
+    if ((err = erase_meta(slot.label)) != ESP_OK) {
+        esp_ota_abort(ota);
+        fail_kept(slot, std::string("Cannot clear the slot's record (") + esp_err_to_name(err) + ")");
+        return;
+    }
 
     PaceLog pace("downloaded");
     Sha256 sha;

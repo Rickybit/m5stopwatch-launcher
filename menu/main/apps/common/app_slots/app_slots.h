@@ -123,6 +123,7 @@ struct JobState {
     uint32_t total  = 0;  // image size (install)
     int slot        = 0;
     std::string message;  // what is happening, or the error
+    std::string warning;  // Done, but the user should know this (install); usually empty
 };
 
 bool startCatalogJob();

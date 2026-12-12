@@ -105,6 +105,7 @@ In M5Burner, choose the StopWatch stock firmware, turn on **Erase whole flash be
 | `The store's catalog is not signed` or another signature error | A store on the internet must be signed with a key built into the launcher. See [Run your own store](self-host.md#public-store-cloudflare-pages) |
 | `The store's catalog is signed with a key this watch no longer trusts` | The store signed its catalog with a key this watch has recorded as revoked. The store has to sign it again with a valid key |
 | `The store sent an older app list than this watch has already seen` | The store returned an older list than one the watch has already read. Check the store's export |
+| After an install, `its name and version could not be saved` | An app has filled the settings storage (NVS) that all apps share. The new app can be opened, but its slot shows no version and no `Update to`. Once NVS has room again, **Reload list** fills them in |
 | The watch cannot reach the store | The watch cannot look up host names (mDNS and so on). Give the store's URL as an IP address |
 | An app has no way back | Hold button A for 3 seconds while powering on |
 

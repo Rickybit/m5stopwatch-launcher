@@ -115,8 +115,9 @@ void match_unknown_slots(const std::vector<CatalogApp>& apps)
             for (const auto& ver : app.versions) {
                 if (ver.digest == hex) {
                     SlotMeta meta{app.id, app.name, ver.version, app.icon, ver.url, ver.sha256, ver.size, app.entries};
-                    save_meta(slot.label, meta);
-                    mclog::tagInfo(Tag, "{} matches {} {}", slot.label, app.id, ver.version);
+                    if (save_meta(slot.label, meta) == ESP_OK) {
+                        mclog::tagInfo(Tag, "{} matches {} {}", slot.label, app.id, ver.version);
+                    }
                     matched = true;
                     break;
                 }

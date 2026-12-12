@@ -5,6 +5,7 @@
 #include "app_slots.h"
 
 #include <ArduinoJson.h>
+#include <esp_err.h>
 #include <esp_http_client.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -43,8 +44,9 @@ std::string join_url(const Store& store, const std::string& path);
 
 std::vector<Entry> parse_entries(JsonArrayConst array);
 bool load_meta(const std::string& label, SlotMeta& meta);
-void save_meta(const std::string& label, const SlotMeta& meta);
-void erase_meta(const std::string& label);
+/* Both log a failure. Saving fails when an app has filled NVS, which all apps share. */
+esp_err_t save_meta(const std::string& label, const SlotMeta& meta);
+esp_err_t erase_meta(const std::string& label);
 /* For a catalog whose signature checked out with built-in key `signer`, in one NVS session:
  *  1. refuses it when that key has been revoked;
  *  2. records the revocations it makes (`revokes`, key ids); a catalog can revoke only keys

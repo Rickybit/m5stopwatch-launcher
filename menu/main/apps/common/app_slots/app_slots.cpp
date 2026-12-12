@@ -101,6 +101,34 @@ int pickSlot(const std::vector<Slot>& slots, const CatalogApp& app, uint32_t siz
     return best;
 }
 
+namespace {
+
+/* u8, as the voice app reads it with Preferences::getUChar(). Apps take a missing key as mode
+ * 0, so that mode can be set even when an app has filled NVS: erasing a key needs no room. */
+esp_err_t write_launch_mode(uint8_t mode)
+{
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open(LaunchNvsNamespace, NVS_READWRITE, &nvs);
+    if (err != ESP_OK) {
+        // No room to create the namespace: it does not exist, and neither does the key.
+        return err == ESP_ERR_NVS_NOT_ENOUGH_SPACE && mode == 0 ? ESP_OK : err;
+    }
+    err = nvs_set_u8(nvs, LaunchNvsKey, mode);
+    if (err == ESP_ERR_NVS_NOT_ENOUGH_SPACE && mode == 0) {
+        err = nvs_erase_key(nvs, LaunchNvsKey);
+        if (err == ESP_ERR_NVS_NOT_FOUND) {
+            err = ESP_OK;
+        }
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(nvs);
+    }
+    nvs_close(nvs);
+    return err;
+}
+
+}  // namespace
+
 bool launch(int index, uint8_t mode, std::string& error)
 {
     Slot slot;
@@ -108,16 +136,7 @@ bool launch(int index, uint8_t mode, std::string& error)
         error = "This slot is empty";
         return false;
     }
-    // u8, as the voice app reads it with Preferences::getUChar().
-    nvs_handle_t nvs;
-    esp_err_t err = nvs_open(LaunchNvsNamespace, NVS_READWRITE, &nvs);
-    if (err == ESP_OK) {
-        err = nvs_set_u8(nvs, LaunchNvsKey, mode);
-        if (err == ESP_OK) {
-            err = nvs_commit(nvs);
-        }
-        nvs_close(nvs);
-    }
+    esp_err_t err = write_launch_mode(mode);
     if (err != ESP_OK) {
         error = std::string("Cannot write the launch mode (") + esp_err_to_name(err) + ")";
         return false;

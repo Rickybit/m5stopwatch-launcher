@@ -17,10 +17,35 @@ Settings::~Settings()
 {
     if (nvs_handle_ != 0) {
         if (read_write_ && dirty_) {
-            ESP_ERROR_CHECK(nvs_commit(nvs_handle_));
+            const esp_err_t ret = nvs_commit(nvs_handle_);
+            if (ret != ESP_OK) {
+                ESP_LOGE(TAG, "Failed to commit namespace %s: %s", ns_.c_str(), esp_err_to_name(ret));
+            }
         }
         nvs_close(nvs_handle_);
     }
+}
+
+esp_err_t Settings::CheckWritable() const
+{
+    if (nvs_handle_ == 0) {
+        return open_result_;  // logged by the constructor
+    }
+    if (!read_write_) {
+        ESP_LOGW(TAG, "Namespace %s is not open for writing", ns_.c_str());
+        return ESP_ERR_INVALID_STATE;
+    }
+    return ESP_OK;
+}
+
+esp_err_t Settings::Written(const std::string& key, esp_err_t ret)
+{
+    if (ret == ESP_OK) {
+        dirty_ = true;
+    } else {
+        ESP_LOGE(TAG, "Failed to write %s/%s: %s", ns_.c_str(), key.c_str(), esp_err_to_name(ret));
+    }
+    return ret;
 }
 
 std::string Settings::GetString(const std::string& key, const std::string& default_value)
@@ -36,21 +61,19 @@ std::string Settings::GetString(const std::string& key, const std::string& defau
 
     std::string value;
     value.resize(length);
-    ESP_ERROR_CHECK(nvs_get_str(nvs_handle_, key.c_str(), value.data(), &length));
+    if (nvs_get_str(nvs_handle_, key.c_str(), value.data(), &length) != ESP_OK) {
+        return default_value;
+    }
     while (!value.empty() && value.back() == '\0') {
         value.pop_back();
     }
     return value;
 }
 
-void Settings::SetString(const std::string& key, const std::string& value)
+esp_err_t Settings::SetString(const std::string& key, const std::string& value)
 {
-    if (read_write_) {
-        ESP_ERROR_CHECK(nvs_set_str(nvs_handle_, key.c_str(), value.c_str()));
-        dirty_ = true;
-    } else {
-        ESP_LOGW(TAG, "Namespace %s is not open for writing", ns_.c_str());
-    }
+    const esp_err_t ret = CheckWritable();
+    return ret != ESP_OK ? ret : Written(key, nvs_set_str(nvs_handle_, key.c_str(), value.c_str()));
 }
 
 int32_t Settings::GetInt(const std::string& key, int32_t default_value)
@@ -66,14 +89,10 @@ int32_t Settings::GetInt(const std::string& key, int32_t default_value)
     return value;
 }
 
-void Settings::SetInt(const std::string& key, int32_t value)
+esp_err_t Settings::SetInt(const std::string& key, int32_t value)
 {
-    if (read_write_) {
-        ESP_ERROR_CHECK(nvs_set_i32(nvs_handle_, key.c_str(), value));
-        dirty_ = true;
-    } else {
-        ESP_LOGW(TAG, "Namespace %s is not open for writing", ns_.c_str());
-    }
+    const esp_err_t ret = CheckWritable();
+    return ret != ESP_OK ? ret : Written(key, nvs_set_i32(nvs_handle_, key.c_str(), value));
 }
 
 bool Settings::GetBool(const std::string& key, bool default_value)
@@ -89,14 +108,10 @@ bool Settings::GetBool(const std::string& key, bool default_value)
     return value != 0;
 }
 
-void Settings::SetBool(const std::string& key, bool value)
+esp_err_t Settings::SetBool(const std::string& key, bool value)
 {
-    if (read_write_) {
-        ESP_ERROR_CHECK(nvs_set_u8(nvs_handle_, key.c_str(), value ? 1 : 0));
-        dirty_ = true;
-    } else {
-        ESP_LOGW(TAG, "Namespace %s is not open for writing", ns_.c_str());
-    }
+    const esp_err_t ret = CheckWritable();
+    return ret != ESP_OK ? ret : Written(key, nvs_set_u8(nvs_handle_, key.c_str(), value ? 1 : 0));
 }
 
 esp_err_t Settings::GetBlob(const std::string& key, void* value, size_t* length)
@@ -110,39 +125,22 @@ esp_err_t Settings::GetBlob(const std::string& key, void* value, size_t* length)
 
 esp_err_t Settings::SetBlob(const std::string& key, const void* value, size_t length)
 {
-    if (nvs_handle_ == 0) {
-        return open_result_;
-    }
-
-    if (!read_write_) {
-        ESP_LOGW(TAG, "Namespace %s is not open for writing", ns_.c_str());
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    esp_err_t ret = nvs_set_blob(nvs_handle_, key.c_str(), value, length);
-    if (ret == ESP_OK) {
-        dirty_ = true;
-    }
-    return ret;
+    const esp_err_t ret = CheckWritable();
+    return ret != ESP_OK ? ret : Written(key, nvs_set_blob(nvs_handle_, key.c_str(), value, length));
 }
 
-void Settings::EraseKey(const std::string& key)
+esp_err_t Settings::EraseKey(const std::string& key)
 {
-    if (read_write_) {
-        auto ret = nvs_erase_key(nvs_handle_, key.c_str());
-        if (ret != ESP_ERR_NVS_NOT_FOUND) {
-            ESP_ERROR_CHECK(ret);
-        }
-    } else {
-        ESP_LOGW(TAG, "Namespace %s is not open for writing", ns_.c_str());
+    esp_err_t ret = CheckWritable();
+    if (ret != ESP_OK) {
+        return ret;
     }
+    ret = nvs_erase_key(nvs_handle_, key.c_str());
+    return ret == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : Written(key, ret);
 }
 
-void Settings::EraseAll()
+esp_err_t Settings::EraseAll()
 {
-    if (read_write_) {
-        ESP_ERROR_CHECK(nvs_erase_all(nvs_handle_));
-    } else {
-        ESP_LOGW(TAG, "Namespace %s is not open for writing", ns_.c_str());
-    }
+    const esp_err_t ret = CheckWritable();
+    return ret != ESP_OK ? ret : Written("*", nvs_erase_all(nvs_handle_));
 }

@@ -575,5 +575,11 @@ void AppManager::finish_job()
         }));
     }
     items.push_back(item("Done", [this]() { show_home(); }));
-    show_menu({{fmt::format("Installed in slot {}", index), items}}, [this]() { show_home(); });
+    std::string title = fmt::format("Installed in slot {}", index);
+    Action show       = [this, title, items]() { show_menu({{title, items}}, [this]() { show_home(); }); };
+    if (job.warning.empty()) {
+        show();
+    } else {
+        show_info(title, job.warning, show);
+    }
 }
