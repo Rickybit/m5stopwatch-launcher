@@ -139,6 +139,12 @@ void AppManager::onRunning()
     if (_info && _info->takeTap() && _on_info_tap) {
         _pending = _on_info_tap;
     }
+    if (_wifi_setup) {
+        _wifi_setup->update();
+        if (_wifi_setup->isDone()) {
+            _pending = _on_wifi_setup;
+        }
+    }
     if (_watching_job) {
         watch_job();
     }
@@ -175,7 +181,9 @@ void AppManager::clear_pages()
 {
     _menu.reset();
     _info.reset();
-    _on_info_tap = nullptr;
+    _wifi_setup.reset();
+    _on_info_tap   = nullptr;
+    _on_wifi_setup = nullptr;
 }
 
 void AppManager::show_menu(std::vector<MenuSection> sections, Action back)
@@ -437,18 +445,43 @@ bool AppManager::require_wifi(Action retry)
         return true;
     }
     std::vector<MenuItem> items;
-    if (!status.enabled) {
-        items.push_back(item("Turn on Wi-Fi", [this, retry]() {
-            GetHAL().setWifiEnabled(true, true);
-            show_info("Wi-Fi", "Connecting. Tap to try again.", retry);
-        }));
+    if (GetHAL().hasSavedWifi()) {
+        if (!status.enabled) {
+            items.push_back(item("Turn on Wi-Fi", [this, retry]() {
+                GetHAL().setWifiEnabled(true, true);
+                show_info("Wi-Fi", "Connecting. Tap to try again.", retry);
+            }));
+        }
+        items.push_back(item("Try again", retry));
     }
-    items.push_back(item("Try again", retry));
+    items.push_back(item("Set up Wi-Fi", [this, retry]() { show_wifi_setup(retry); }));
     items.push_back(item("Back", [this]() { show_home(); }));
     std::string title = status.enabled ? "Wi-Fi: " + (status.message.empty() ? "not connected" : status.message)
                                        : std::string("Wi-Fi is off");
     show_menu({{title, items}}, [this]() { show_home(); });
     return false;
+}
+
+/* Opens the setup access point and the Wi-Fi page of Settings, which shows the QR code and the
+ * password a phone needs to join it. */
+void AppManager::show_wifi_setup(Action retry)
+{
+    GetHAL().startWifiConfigAp();
+    clear_pages();
+    _wifi_setup    = std::make_unique<setup_workers::WifiWorker>();
+    _on_wifi_setup = [this, retry]() {
+        // OK has closed the access point; the watch is now connecting if a network was saved.
+        auto status = GetHAL().getWifiStatus();
+        if (status.enabled && !status.connected && GetHAL().hasSavedWifi()) {
+            show_info("Wi-Fi", "Connecting. Tap to try again.", retry);
+        } else {
+            retry();
+        }
+    };
+    _back = [this]() {
+        GetHAL().stopWifiConfigAp();
+        show_home();
+    };
 }
 
 void AppManager::with_catalog(Action then)

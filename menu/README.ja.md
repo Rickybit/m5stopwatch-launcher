@@ -15,7 +15,7 @@
 - PNG アイコン `main/assets/images/icon_app_manager.c` と `icon_app_slot.c` を生成する `tools/make_app_icons.py` を追加しました。
 - 内蔵の起動項目アイコン `main/assets/images/icon_avatar.c` と `icon_mac_pad.c`（`main/assets/assets.h` で宣言）を生成する `tools/make_icon.py` を追加しました。起動項目のアイコン指定が `avatar` と `mac_pad` のときに表示します。
 - `tools/make_icon.py` は `tools/png_icon.py` を通じてアイコンを PNG 形式で保存します。RGB565 の 80 KB に対して数 KB で済み、画面上の描画は同じです。
-- 時計が開くアクセスポイント（Wi-Fi 設定用とバッジ編集用）をパスワード保護にしました（WPA2、起動ごとにランダム生成、`main/hal/utils/setup_ap/`。上流ではパスワードなしです）。時計の画面に接続用 QR コードを表示します。また、Wi-Fi 設定済みでも「Settings > Wi-Fi」の「Setup AP」ボタンから設定用 AP を再度開け、「OK」をタップすると保存済み Wi-Fi に再接続します。
+- 時計が開くアクセスポイント（Wi-Fi 設定用とバッジ編集用）をパスワード保護にしました（WPA2、起動ごとにランダム生成、`main/hal/utils/setup_ap/`。上流ではパスワードなしです）。時計の画面に接続用 QR コードを表示します。また、Wi-Fi 設定済みでも「Settings > Wi-Fi」の「Setup AP」ボタンから設定用 AP を再度開け、「OK」をタップすると保存済み Wi-Fi に再接続します。時計が Wi-Fi に接続していないときは、App Manager からも同じ画面を開けます。
 - NVS に設定を書き込めないときは、ログに残して呼び出し元へ失敗を返すようにしました（`main/hal/utils/settings/`）。上流では時計が再起動します。NVS はスロットのアプリと共有しているため、アプリが使い切ることがあります。
 - Wi-Fi 接続後に SNTP（`pool.ntp.org`）で時刻を合わせ、RTC へ反映します（`main/hal/hal_network.cpp`）。
 - SNTP で UTC 同期する構成に合わせ、タイムゾーンの既定値を `GMT0` から `JST-9` に変更しました（`main/hal/hal_rtc.cpp`）。「Settings > Time & Date > Timezone」（`main/apps/app_setup/workers/timezone.cpp`）から UTC、日本、韓国、中国、シンガポール、シドニー、中央ヨーロッパ、ロンドン、米国の 4 ゾーン（夏時間ルール付き）に変更でき、NVS（`system` / `tz`）に保存されます。

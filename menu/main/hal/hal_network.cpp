@@ -239,16 +239,16 @@ public:
         }
     }
 
+    bool has_saved_credentials()
+    {
+        return !SsidManager::GetInstance().GetSsidList().empty();
+    }
+
 private:
     bool load_enabled_from_settings()
     {
         Settings settings(_settings_namespace, false);
         return settings.GetBool(_wifi_enabled_key, false);
-    }
-
-    bool has_saved_credentials()
-    {
-        return !SsidManager::GetInstance().GetSsidList().empty();
     }
 
     bool ensure_initialized()
@@ -507,6 +507,11 @@ bool Hal::isWifiEnabled(bool loadFromSettings)
 Hal::WifiStatus Hal::getWifiStatus()
 {
     return get_network_controller().status();
+}
+
+bool Hal::hasSavedWifi()
+{
+    return get_network_controller().has_saved_credentials();
 }
 
 void Hal::startWifiConfigAp()

@@ -4,6 +4,7 @@
  */
 #pragma once
 #include <apps/app_setup/view/view.h>
+#include <apps/app_setup/workers/workers.h>
 #include <apps/common/app_slots/app_slots.h>
 #include <apps/common/key_manager/key_manager.h>
 #include <mooncake.h>
@@ -48,9 +49,11 @@ private:
     std::unique_ptr<input::KeyManager> _keys;
     std::unique_ptr<view::SelectMenuPage> _menu;
     std::unique_ptr<view::InfoPage> _info;
+    std::unique_ptr<setup_workers::WifiWorker> _wifi_setup;  // the Wi-Fi page of Settings
     Action _pending;           // set by a tap, run after the page's update
     Action _back;              // holding both keys; empty = leave the App Manager
     Action _on_info_tap;       // tapping an info page
+    Action _on_wifi_setup;     // OK on the Wi-Fi page
     Action _after_catalog;     // page to open once the app list is loaded
     bool _watching_job = false;
     std::string _shown_progress;  // install text on screen, so it is redrawn only when it changes
@@ -73,6 +76,7 @@ private:
     void confirm_delete(int index);
     void with_catalog(Action then);
     bool require_wifi(Action retry);
+    void show_wifi_setup(Action retry);
     void start_install(const std::string& appId, const std::string& version, int slot);
     void watch_install(const std::string& title);
     void watch_job();

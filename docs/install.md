@@ -40,12 +40,12 @@ If the watch has an older launcher (one with NVS at `0x9000`), see [Moving an ex
 
 ## 2. Connect to Wi-Fi
 
-1. A watch with no Wi-Fi settings opens a setup access point. The screen shows a QR code, a password and `192.168.4.1`.
+1. Open **Apps** in the launcher, choose **Browse apps**, then **Set up Wi-Fi**. The watch opens a setup access point and shows a QR code, a password and `192.168.4.1`.
 2. Scan the QR code with your phone's camera to join the access point.
 3. Open `192.168.4.1` in a browser, choose your Wi-Fi network and save.
-4. Tap **OK** on the watch. The access point closes and the watch reconnects to the saved Wi-Fi.
+4. Tap **OK** on the watch. The access point closes and the watch connects to the saved Wi-Fi. Wait a few seconds and tap the screen to see the app list.
 
-To change the settings later, open the same access point from **Settings > Wi-Fi > Setup AP**.
+**Settings > Wi-Fi > Setup AP** opens the same access point. Use it to change the settings later, or when **Apps** shows `Store not set`.
 
 ## 3. Install apps
 
@@ -100,7 +100,8 @@ In M5Burner, choose the StopWatch stock firmware, turn on **Erase whole flash be
 
 | Message or symptom | Cause and fix |
 |---|---|
-| `Turn on Wi-Fi` | Wi-Fi is off or not connected. Choose the item to turn Wi-Fi on |
+| `Set up Wi-Fi` | The watch is not connected. Choose the item to open the setup access point ([Connect to Wi-Fi](#2-connect-to-wi-fi)) |
+| `Turn on Wi-Fi` | A network is saved but Wi-Fi is off. Choose the item to turn it on |
 | `Store not set` | No store URL is set. Set **Custom OTA URL** |
 | `The store's catalog is not signed` or another signature error | A store on the internet must be signed with a key built into the launcher. See [Run your own store](self-host.md#public-store-cloudflare-pages) |
 | `The store's catalog is signed with a key this watch no longer trusts` | The store signed its catalog with a key this watch has recorded as revoked. The store has to sign it again with a valid key |

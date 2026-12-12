@@ -278,6 +278,8 @@ public:
     void setWifiEnabled(bool enabled, bool saveToSettings = true);
     bool isWifiEnabled(bool loadFromSettings = false);
     WifiStatus getWifiStatus();
+    /* Whether a network has been saved. Without one, turning Wi-Fi on opens the setup AP. */
+    bool hasSavedWifi();
     void startWifiConfigAp();
     void stopWifiConfigAp();
 
