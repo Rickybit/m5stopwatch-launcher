@@ -285,6 +285,21 @@ class HttpTest(unittest.TestCase):
         self.assertEqual((status, body), (200, self.store.catalog_json()))
         self.assertEqual(self.call("GET", "/catalog.sig", "read-secret")[0], 404)  # no signing key
 
+    def test_percent_encoded_path(self):
+        img = make_image()
+        status, body = self.call("PUT", "/api/apps/demo/1.0.0%2Babc?name=Demo", "admin-secret", img)
+        self.assertEqual(status, 201, body)
+        self.assertEqual(json.loads(body)["version"], "1.0.0+abc")
+        for path in ("/apps/demo/1.0.0+abc.bin", "/apps/demo/1.0.0%2Babc.bin"):
+            self.assertEqual(self.call("GET", path, "read-secret"), (200, img))
+        self.assertEqual(self.call("DELETE", "/api/apps/demo/1.0.0%2Babc", "admin-secret")[0], 200)
+        self.assertEqual(self.call("POST", "/api/apps/demo/1.0.0%2Babc/restore", "admin-secret")[0], 200)
+        # Decoding must not let anything through that the rules for ids and versions refuse.
+        for bad in ("demo/..%2F..%2Fx", "demo/2%0A", "demo%0A/2", "%2E%2E/2", "demo/2%00"):
+            self.assertEqual(self.call("PUT", f"/api/apps/{bad}?name=Demo", "admin-secret", img)[0], 400, bad)
+            self.assertEqual(self.call("GET", f"/apps/{bad}.bin", "read-secret")[0], 404, bad)
+        self.assertEqual(self.store.git("status", "--porcelain"), "")
+
     def test_bad_content_length(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
         try:
@@ -333,8 +348,11 @@ class HttpTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(publish.main([str(image), "--id", "probe", "--version", "0.2", "--entry", "x",
                                                "--env-file", str(env)]), 1)
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(publish.main([str(image), "--id", "probe", "--version", "0.2+g1a2b3c",
+                                               "--env-file", str(env)]), 0)
         app = self.store.catalog()["apps"][0]
-        self.assertEqual((app["id"], app["name"], app["latest"]), ("probe", "Probe", "0.1"))
+        self.assertEqual((app["id"], app["name"], app["latest"]), ("probe", "Probe", "0.2+g1a2b3c"))
         self.assertEqual(app["entries"], [{"name": "Probe", "mode": 0, "icon": "avatar"},
                                           {"name": "Mac Pad", "mode": 1, "icon": "mac_pad"}])
 

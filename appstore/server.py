@@ -52,7 +52,7 @@ import threading
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import esp_image
 import leak_check
@@ -65,8 +65,9 @@ REVOKED_FILE = "revoked_keys.json"
 
 # The largest app slot on the watch (ota_1). ota_2 and ota_3 take images up to 2 MiB.
 MAX_IMAGE = 0x400000
-ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
-VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$")
+# \Z, not $: $ also matches before a newline at the end.
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}\Z")
+VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}\Z")
 ICON_RE = re.compile(r"^[a-z0-9_-]{0,16}$")
 NAME_MAX = 32
 MAX_ENTRIES = 4  # launcher entries per app (menu: app_slots::MaxEntries)
@@ -627,7 +628,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _route(self):
         url = urlparse(self.path)
-        parts = [p for p in url.path.split("/") if p]
+        # Decoded after the split: an encoded slash stays inside its part, where the rules for
+        # ids and versions refuse it.
+        parts = [unquote(p) for p in url.path.split("/") if p]
         return url, parts
 
     def _guard(self, admin: bool) -> bool:
