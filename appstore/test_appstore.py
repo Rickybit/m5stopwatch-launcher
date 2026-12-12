@@ -462,6 +462,27 @@ class MenuAndKeysTest(unittest.TestCase):
         release.write_text("[]")
         self.assertEqual(self.cli("menu", str(release))[0], 1)
 
+    def test_menu_command_repairs_an_unreadable_menu_file(self):
+        release = self.dir / "stopwatch-menu-v0.3.0.json"
+        path = self.store.root / "menu.json"
+        for build, broken in ((1800000000, "{"), (1800000000, '{"version": "v0.3.0"}'), (1800000100, "[]")):
+            release.write_text(json.dumps({"version": "v0.3.0", "build": build}))
+            self.assertEqual(self.cli("menu", str(release))[0], 0)
+            path.write_text(broken)
+            with self.assertRaises(server.StoreError):
+                self.store.catalog_json()
+            # The same release again: nothing to commit, but the file has to be written.
+            rc, _, err = self.cli("menu", str(release))
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(json.loads(self.store.catalog_json())["menu"], {"version": "v0.3.0", "build": build})
+            self.assertEqual(self.store.git("status", "--porcelain"), "")
+
+        path.write_text("{")  # broken, and the break was committed
+        self.store.git("commit", "-q", "-am", "Edit by hand")
+        self.assertEqual(self.cli("menu", str(release))[0], 0)
+        self.assertEqual(self.store.menu_release(), {"version": "v0.3.0", "build": 1800000100})
+        self.assertEqual(self.store.git("status", "--porcelain"), "")
+
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
     def test_signing_key_checks(self):
         main, main_id = self.keygen("main")

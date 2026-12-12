@@ -510,15 +510,17 @@ class Store:
 
     # ------------------------------------------------------- menu and keys
     def _commit_file(self, name: str, doc: dict, message: str) -> None:
-        """Writes `name` (JSON) in the store's folder and commits it. When that fails, the
-        file and the index are put back as they were."""
+        """Writes `name` (JSON) in the store's folder and commits it, unless that only brings
+        back what was committed last. When it fails, the file and the index are put back as
+        they were."""
         path = self.root / name
         old = path.read_bytes() if path.exists() else None
         head = self.git("rev-parse", "HEAD").strip()
         try:
             path.write_text(json.dumps(doc, indent=2) + "\n")
             self.git("add", "--", name)
-            self.git("commit", "-q", "-m", message)
+            if self.git("status", "--porcelain", "--", name):
+                self.git("commit", "-q", "-m", message)
         except (OSError, RuntimeError) as e:
             self.git("reset", "-q", head, "--", name, check=False)
             if old is None:
@@ -537,7 +539,10 @@ class Store:
             raise StoreError("menu build: the commit time of the menu's source in seconds (MENU_BUILD)")
         release = {"version": version, "build": build}
         with self.lock:
-            old = self.menu_release()
+            try:
+                old = self.menu_release()
+            except StoreError:
+                old = None  # unreadable: announcing the menu again is how to repair it
             if old == release:
                 return release
             if old and build < old["build"]:
