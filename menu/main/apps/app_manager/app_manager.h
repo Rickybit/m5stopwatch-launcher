@@ -3,36 +3,14 @@
  * slots (ota_1 ... ota_3) from the app store on the LAN. docs/spec/app-manager.md
  */
 #pragma once
-#include <apps/app_setup/view/view.h>
-#include <apps/app_setup/workers/workers.h>
 #include <apps/common/app_slots/app_slots.h>
 #include <apps/common/key_manager/key_manager.h>
+#include <apps/common/pages/pages.h>
+#include <apps/common/pages/setup_ap_page.h>
 #include <mooncake.h>
-#include <smooth_lvgl.hpp>
-#include <uitk/short_namespace.hpp>
 #include <functional>
 #include <memory>
 #include <string>
-
-namespace view {
-
-/* Title, wrapped text and an optional progress bar. Tapping it calls onTap. */
-class InfoPage {
-public:
-    InfoPage(const std::string& title, const std::string& text, bool showBar);
-    void setText(const std::string& text);
-    void setProgress(int percent);
-    bool takeTap();
-
-private:
-    std::unique_ptr<uitk::lvgl_cpp::Container> _panel;
-    std::unique_ptr<uitk::lvgl_cpp::Label> _title;
-    std::unique_ptr<uitk::lvgl_cpp::Label> _text;
-    std::unique_ptr<uitk::lvgl_cpp::Bar> _bar;
-    bool _tapped = false;
-};
-
-}  // namespace view
 
 class AppManager : public mooncake::AppAbility {
 public:
@@ -49,7 +27,7 @@ private:
     std::unique_ptr<input::KeyManager> _keys;
     std::unique_ptr<view::SelectMenuPage> _menu;
     std::unique_ptr<view::InfoPage> _info;
-    std::unique_ptr<setup_workers::WifiWorker> _wifi_setup;  // the Wi-Fi page of Settings
+    std::unique_ptr<view::SetupApPage> _wifi_setup;
     Action _pending;           // set by a tap, run after the page's update
     Action _back;              // holding both keys; empty = leave the App Manager
     Action _on_info_tap;       // tapping an info page

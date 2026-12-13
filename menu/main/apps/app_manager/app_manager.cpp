@@ -1,11 +1,10 @@
 #include "app_manager.h"
 #include <apps/app_slot/app_slot.h>
-#include <assets/assets.h>
 #include <hal/hal.h>
+#include <icon_app_manager.h>
 #include <mooncake_log.h>
 
 using namespace mooncake;
-using namespace uitk::lvgl_cpp;
 using MenuSection = view::SelectMenuPage::MenuSection;
 using MenuItem    = view::SelectMenuPage::MenuItem;
 
@@ -32,75 +31,11 @@ std::string slot_line(const app_slots::Slot& slot)
 
 }  // namespace
 
-/* ------------------------------------------------------------- InfoPage ---- */
-view::InfoPage::InfoPage(const std::string& title, const std::string& text, bool showBar)
-{
-    _panel = std::make_unique<Container>(lv_screen_active());
-    _panel->setAlign(LV_ALIGN_CENTER);
-    _panel->setSize(466, 466);
-    _panel->setBgColor(lv_color_black());
-    _panel->setBorderWidth(0);
-    _panel->setRadius(0);
-    _panel->setScrollbarMode(LV_SCROLLBAR_MODE_OFF);
-    _panel->onClick().connect([this]() { _tapped = true; });
-
-    _title = std::make_unique<Label>(_panel->get());
-    _title->setTextFont(&MontserratSemiBold26);
-    _title->setTextColor(lv_color_hex(0xFFFFFF));
-    _title->setTextAlign(LV_TEXT_ALIGN_CENTER);
-    _title->setWidth(340);
-    _title->align(LV_ALIGN_TOP_MID, 0, 110);
-    _title->setText(title);
-
-    if (showBar) {
-        _bar = std::make_unique<Bar>(_panel->get());
-        _bar->setSize(300, 18);
-        _bar->align(LV_ALIGN_CENTER, 0, -10);
-        _bar->setRange(0, 100);
-        _bar->setValue(0);
-        _bar->setBgColor(lv_color_hex(0x333333));
-        _bar->setBgColor(lv_color_hex(0x78AAFF), LV_PART_INDICATOR);
-    }
-
-    _text = std::make_unique<Label>(_panel->get());
-    _text->setTextFont(&lv_font_montserrat_24);
-    _text->setTextColor(lv_color_hex(0xBFBFBF));
-    _text->setTextAlign(LV_TEXT_ALIGN_CENTER);
-    _text->setWidth(340);
-    _text->setText(text);
-    if (_bar) {
-        // Under the bar, top fixed: a second line of progress grows downwards, so the
-        // first one does not jump when it is added.
-        lv_obj_align_to(_text->get(), _bar->get(), LV_ALIGN_OUT_BOTTOM_MID, 0, 24);
-    } else {
-        _text->align(LV_ALIGN_CENTER, 0, 20);
-    }
-}
-
-void view::InfoPage::setText(const std::string& text)
-{
-    _text->setText(text);
-}
-
-void view::InfoPage::setProgress(int percent)
-{
-    if (_bar) {
-        _bar->setValue(percent);
-    }
-}
-
-bool view::InfoPage::takeTap()
-{
-    bool tapped = _tapped;
-    _tapped     = false;
-    return tapped;
-}
-
 /* ----------------------------------------------------------- AppManager ---- */
 AppManager::AppManager()
 {
     setAppInfo().name = "Apps";
-    setAppInfo().icon = (void*)&icon_app_manager;
+    setAppInfo().icon = const_cast<mcui::render::SurfaceView*>(&stopwatch_assets::icon_app_manager);
 }
 
 void AppManager::onCreate()
@@ -113,7 +48,6 @@ void AppManager::onOpen()
     mclog::tagInfo(_tag, "on open");
     _keys = std::make_unique<input::KeyManager>();
     app_slots::clearJob();
-    LvglLockGuard lock;
     show_home();
 }
 
@@ -132,12 +66,14 @@ void AppManager::onRunning()
         }
     }
 
-    LvglLockGuard lock;
     if (_menu) {
         _menu->update();
     }
-    if (_info && _info->takeTap() && _on_info_tap) {
-        _pending = _on_info_tap;
+    if (_info) {
+        _info->update();
+        if (_info->takeTap() && _on_info_tap) {
+            _pending = _on_info_tap;
+        }
     }
     if (_wifi_setup) {
         _wifi_setup->update();
@@ -159,10 +95,7 @@ void AppManager::onClose()
 {
     mclog::tagInfo(_tag, "on close");
     _keys.reset();
-    {
-        LvglLockGuard lock;
-        clear_pages();
-    }
+    clear_pages();
     _pending       = nullptr;
     _back          = nullptr;
     _after_catalog = nullptr;
@@ -462,13 +395,13 @@ bool AppManager::require_wifi(Action retry)
     return false;
 }
 
-/* Opens the setup access point and the Wi-Fi page of Settings, which shows the QR code and the
- * password a phone needs to join it. */
+/* Opens the setup access point and the page with the QR code and the password a phone needs to
+ * join it (Settings > Device > Setup AP shows the same page). */
 void AppManager::show_wifi_setup(Action retry)
 {
     GetHAL().startWifiConfigAp();
     clear_pages();
-    _wifi_setup    = std::make_unique<setup_workers::WifiWorker>();
+    _wifi_setup    = std::make_unique<view::SetupApPage>();
     _on_wifi_setup = [this, retry]() {
         // OK has closed the access point; the watch is now connecting if a network was saved.
         auto status = GetHAL().getWifiStatus();

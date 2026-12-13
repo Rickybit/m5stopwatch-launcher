@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include "timezone/timezone_page.h"
 #include "view/view.h"
-#include "workers/workers.h"
 #include <apps/common/key_manager/key_manager.h>
+#include <apps/common/pages/setup_ap_page.h>
 #include <mooncake.h>
 #include <cstdint>
 #include <memory>
@@ -26,12 +27,13 @@ public:
     void onClose() override;
 
 private:
-    std::vector<view::SelectMenuPage::MenuSection> _menu_sections;
-    std::unique_ptr<view::SelectMenuPage> _menu_page;
-    std::unique_ptr<setup_workers::WorkerBase> _worker;
+    std::unique_ptr<view::SettingsView> _view;
     std::unique_ptr<input::KeyManager> _key_manager;
+    // Pages over the settings menu, which stays behind them.
+    std::unique_ptr<view::SetupApPage> _setup_ap;
+    std::unique_ptr<view::TimezonePage> _timezone;
 
-    bool _destroy_menu    = false;
-    bool _need_warm_reset = false;
-    int _magic_count      = 0;
+    bool updateOverlay(input::KeyEvent key);
+
+    int _magic_count = 0;
 };

@@ -1,5 +1,7 @@
 #include "app_slot.h"
-#include <assets/assets.h>
+#include <icon_app_slot.h>
+#include <icon_avatar.h>
+#include <icon_mac_pad.h>
 #include <mooncake_log.h>
 #include <algorithm>
 
@@ -14,8 +16,8 @@ struct BuiltinIcon {
 };
 
 const BuiltinIcon _builtin_icons[] = {
-    {"avatar", &icon_avatar},
-    {"mac_pad", &icon_mac_pad},
+    {"avatar", &stopwatch_assets::icon_avatar},
+    {"mac_pad", &stopwatch_assets::icon_mac_pad},
 };
 
 }  // namespace
@@ -27,7 +29,7 @@ const void* AppSlotEntry::iconFor(const std::string& key)
             return icon.image;
         }
     }
-    return &icon_app_slot;
+    return &stopwatch_assets::icon_app_slot;
 }
 
 AppSlotEntry::AppSlotEntry(const app_slots::Slot& slot, int entryIndex)
