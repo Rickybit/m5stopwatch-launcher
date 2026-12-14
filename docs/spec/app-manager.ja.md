@@ -61,11 +61,11 @@
 
 ほかのメニューアプリと同様に、両ボタン（黄色と青）を長押しすると 1 画面前に戻り、Home からは App Manager を終了します。アプリ一覧の読み込み中に戻ると読み込みはバックグラウンドで継続し、再度ストア画面を開くと完了を待ちます。アプリ一覧は起動ごとに 1 回（および `Reload list` 実行時）だけ読み込むため、`Update to`（スロットのものもメニューのものも）はストア画面を開くか `Reload list` を実行したあとに表示されます。ストアや Wi-Fi のエラーは画面に表示され、タップで戻ります。
 
-App Manager には Wi-Fi が必要です。接続していないときは `Set up Wi-Fi` を表示します。選ぶと設定用のアクセスポイントを開き、QR コードとパスワードが載った Settings の Wi-Fi 画面を表示します。Wi-Fi が保存済みなら `Try again` も表示し、オフになっていれば `Turn on Wi-Fi`（Settings > Wi-Fi と同じ設定）も表示します。新しい時計の Wi-Fi は、これらの操作でオンにするまでオフです。
+App Manager には Wi-Fi が必要です。接続していないときは `Set up Wi-Fi` を表示します。選ぶと設定用のアクセスポイントを開き、Settings > Device > Setup AP と同じ画面に QR コードとパスワードを表示します。Wi-Fi が保存済みなら `Try again` も表示し、オフになっていれば `Turn on Wi-Fi`（Settings > Wi-Fi と同じ設定）も表示します。新しい時計の Wi-Fi は、これらの操作でオンにするまでオフです。
 
 ### 接続先ストアの選択
 
-時計側で設定したストア URL が優先されます。「Settings > Wi-Fi > Setup AP」から開く Wi-Fi 設定ページ（Wi-Fi が未保存のまま Wi-Fi をオンにしたときも開きます）の「Advanced > Custom OTA URL」で指定でき、NVS の `wifi` / `ota_url` に保存されます。Setup AP 画面で「OK」をタップすると AP を閉じて保存済みの Wi-Fi に再接続します。読み取りトークン付きの LAN ストアでは `http://192.168.1.20:8770?token=<APPSTORE_TOKEN>` のように末尾へトークンを付けます。時計側に URL が設定されていない場合はビルド時に `.env`（`APPSTORE_URL`、`APPSTORE_TOKEN`）から組み込んだストアを使い、スキームを省略した URL には `https://` を補います。
+時計側で設定したストア URL が優先されます。「Settings > Device > Setup AP」から開く Wi-Fi 設定ページ（Wi-Fi が未保存のまま Wi-Fi をオンにしたときも開きます）の「Advanced > Custom OTA URL」で指定でき、NVS の `wifi` / `ota_url` に保存されます。Setup AP 画面で「OK」をタップすると AP を閉じて保存済みの Wi-Fi に再接続します。読み取りトークン付きの LAN ストアでは `http://192.168.1.20:8770?token=<APPSTORE_TOKEN>` のように末尾へトークンを付けます。時計側に URL が設定されていない場合はビルド時に `.env`（`APPSTORE_URL`、`APPSTORE_TOKEN`）から組み込んだストアを使い、スキームを省略した URL には `https://` を補います。
 
 | 項目 | インターネットストア | LAN ストア（`10/8`、`172.16/12`、`192.168/16`、`127/8`、`169.254/16` の IPv4） |
 |---|---|---|

@@ -45,7 +45,7 @@ pio run -d menu -t upload --upload-port <PORT>
 3. ブラウザで `192.168.4.1` を開き、家の Wi-Fi を選んで保存します。
 4. 時計の「OK」をタップします。アクセスポイントが閉じ、保存した Wi-Fi に接続します。数秒待ってから画面をタップすると、アプリの一覧が表示されます。
 
-「Settings > Wi-Fi > Setup AP」でも同じアクセスポイントを開けます。あとから設定を変えるときや、「Apps」に `Store not set` と表示されるときに使います。
+「Settings > Device > Setup AP」でも同じアクセスポイントを開けます。あとから設定を変えるときや、「Apps」に `Store not set` と表示されるときに使います。
 
 ## 3. アプリを入れる
 
@@ -83,7 +83,7 @@ App Manager の画面では、A と B を同時に長押しすると 1 つ前の
 
 ## 使うストアを切り替える
 
-最初はランチャーのビルド時に組み込んだストアを使います（M5Burner 版は公開ストア `https://m5stopwatch-launcher.pages.dev`）。自分のストアを使うときは、時計で「Settings > Wi-Fi > Setup AP」を開き、設定ページの「Advanced > Custom OTA URL」にストアの URL を入力して保存します。
+最初はランチャーのビルド時に組み込んだストアを使います（M5Burner 版は公開ストア `https://m5stopwatch-launcher.pages.dev`）。自分のストアを使うときは、時計で「Settings > Device > Setup AP」を開き、設定ページの「Advanced > Custom OTA URL」にストアの URL を入力して保存します。
 
 ```
 http://192.168.1.20:8770?token=<APPSTORE_TOKEN>    LAN ストアの例

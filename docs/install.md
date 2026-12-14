@@ -45,7 +45,7 @@ If the watch has an older launcher (one with NVS at `0x9000`), see [Moving an ex
 3. Open `192.168.4.1` in a browser, choose your Wi-Fi network and save.
 4. Tap **OK** on the watch. The access point closes and the watch connects to the saved Wi-Fi. Wait a few seconds and tap the screen to see the app list.
 
-**Settings > Wi-Fi > Setup AP** opens the same access point. Use it to change the settings later, or when **Apps** shows `Store not set`.
+**Settings > Device > Setup AP** opens the same access point. Use it to change the settings later, or when **Apps** shows `Store not set`.
 
 ## 3. Install apps
 
@@ -83,7 +83,7 @@ The launcher itself is not updated over Wi-Fi. Write it with M5Burner with **Era
 
 ## Switch stores
 
-At first the watch uses the store built into the launcher (for the M5Burner version, the public store `https://m5stopwatch-launcher.pages.dev`). To use your own store, open **Settings > Wi-Fi > Setup AP** on the watch, enter the store's URL in **Advanced > Custom OTA URL** on the setup page and save.
+At first the watch uses the store built into the launcher (for the M5Burner version, the public store `https://m5stopwatch-launcher.pages.dev`). To use your own store, open **Settings > Device > Setup AP** on the watch, enter the store's URL in **Advanced > Custom OTA URL** on the setup page and save.
 
 ```
 http://192.168.1.20:8770?token=<APPSTORE_TOKEN>    a LAN store

@@ -3,7 +3,8 @@ Copyright 2019 The Commissioner Project Authors (https://github.com/kosbarts/Com
 Copyright 2024 The Montserrat.Git Project Authors (https://github.com/JulietaUla/Montserrat.git)
 
 The fonts in this folder are bitmaps converted from Maple Mono Medium,
-Commissioner Medium and Montserrat SemiBold with the LVGL font converter.
+Commissioner Medium, Montserrat Medium and Montserrat SemiBold. The
+Montserrat files they are made from are in montserrat/, with their license.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

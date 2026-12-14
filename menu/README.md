@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md)
 
-This folder is the upstream [M5StopWatch-UserDemo](https://github.com/m5stack/M5StopWatch-UserDemo) (MIT, see `LICENSE`) with these changes. The upstream README follows below.
+This folder is the upstream [M5StopWatch-UserDemo](https://github.com/m5stack/M5StopWatch-UserDemo) (MIT, see `LICENSE`) V1.0 with these changes. The upstream README follows below.
 
 - Removed `.github/` (upstream's own workflows).
 - Changed `partitions.csv`: `ota_0` 5 MiB (this menu), app slots `ota_1` 4 MiB, `ota_2` and `ota_3` 2 MiB, `nvs` 64 KiB at `0xd20000` (upstream: 16 KiB at `0x9000`, which a menu update through M5Burner erases), `storage` 2.75 MiB at `0xd30000` (see `../docs/spec/app-manager.md`).
@@ -12,14 +12,15 @@ This folder is the upstream [M5StopWatch-UserDemo](https://github.com/m5stack/M5
 - Added `scripts/env_config.py`, a PlatformIO pre-script that writes `main/apps/common/app_slots/appstore_config.h` from `APPSTORE_URL` and `APPSTORE_TOKEN` in the repository's `.env`, the store's public keys (`../appstore/store_keys.pem`) and their ids, and the menu's version (`MENU_VERSION`, `git describe`) and build (`MENU_BUILD`, the commit time).
 - The App Manager reads the public store over HTTPS (`CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS`, full certificate bundle; with the catalog signature check about 76 KB) and checks the catalog's ECDSA signature, and refuses a signed catalog older than one it has already read from that store (NVS `appslots` / `cat…`). The store URL can be changed on the watch in the Wi-Fi setup page (Advanced > Custom OTA URL, NVS `wifi` / `ota_url`).
 - A signed catalog can revoke store keys listed before its own signing key in `store_keys.pem` (NVS `appslots` / `rk…`); the App Manager then refuses catalogs signed with them. When the catalog announces a newer menu, Home shows `Menu` > `Update to <version>` with how to install it with M5Burner (the menu still does not update itself over Wi-Fi).
-- Added `tools/make_app_icons.py`, which generates the PNG icons `main/assets/images/icon_app_manager.c` and `icon_app_slot.c`.
-- Added `tools/make_icon.py`, which generates the built-in entry icons `main/assets/images/icon_avatar.c` and `icon_mac_pad.c` (declared in `main/assets/assets.h`), shown for launch entries with icon `avatar` and `mac_pad`.
-- `tools/make_icon.py` stores its icons as PNG through `tools/png_icon.py` (a few KB each instead of 80 KB of RGB565, same pixels on screen).
-- The access points the watch opens (Wi-Fi setup and badge editing) need a password (WPA2, random each boot, `main/hal/utils/setup_ap/`); upstream leaves them open. The watch shows a QR code that joins them. **Settings > Wi-Fi** also has a **Setup AP** button to reopen the Wi-Fi setup AP after Wi-Fi is already configured (tapping **OK** reconnects to saved Wi-Fi), and the App Manager opens the same page when the watch is not connected.
+- The screens added here (App Manager, Setup AP, Timezone, the badge's QR code) are MooncakeUI pages in `main/apps/common/pages/` and `main/apps/app_setup/timezone/`.
+- Added `tools/make_app_icons.py`, which generates the icons `main/assets/images/icon_app_manager.pam` and `icon_app_slot.pam`.
+- Added `tools/make_icon.py`, which generates the built-in entry icons `main/assets/images/icon_avatar.pam` and `icon_mac_pad.pam`, shown for launch entries with icon `avatar` and `mac_pad`.
+- Both write PAM files through `tools/pam_icon.py`. The four icons are listed in `tools/asset_baker/assets.cmake`, which converts them for the display at build time.
+- The access points the watch opens (Wi-Fi setup and badge editing) need a password (WPA2, random each boot, `main/hal/utils/setup_ap/`); upstream leaves them open. The watch shows a QR code that joins them. **Settings > Device > Setup AP** reopens the Wi-Fi setup AP after Wi-Fi is already configured (tapping **OK** reconnects to saved Wi-Fi), and the App Manager opens the same page when the watch is not connected.
 - A setting that cannot be written to NVS is logged and reported to the caller (`main/hal/utils/settings/`); upstream restarts the watch. Apps in the slots share NVS and can fill it.
 - The clock is set by SNTP (`pool.ntp.org`) once Wi-Fi is connected, and copied to the RTC (`main/hal/hal_network.cpp`).
-- The default time zone is `JST-9` instead of `GMT0` (`main/hal/hal_rtc.cpp`), since the clock is now set to UTC by SNTP. It can be changed in **Settings > Time & Date > Timezone** (`main/apps/app_setup/workers/timezone.cpp`: UTC, Japan, Korea, China, Singapore, Sydney, Central Europe, London and the four US zones, with their summer time rules), saved in NVS (`system` / `tz`).
-- `PROJECT_VER` is set to `m5stopwatch-launcher` in `CMakeLists.txt`.
+- The default time zone is `JST-9` instead of `GMT0` (`main/hal/hal_rtc.cpp`), since the clock is now set to UTC by SNTP. It can be changed in **Settings > Time & Date > Timezone** (`main/apps/app_setup/timezone/`: UTC, Japan, Korea, China, Singapore, Sydney, Central Europe, London and the four US zones, with their summer time rules), saved in NVS (`system` / `tz`).
+- `PROJECT_VER` is set to `m5stopwatch-launcher` in `CMakeLists.txt`. **Settings > Firmware** shows the upstream version from `version.txt`.
 - `upload_port` is removed from `platformio.ini`. Pass the port on the command line: `pio run -t upload --upload-port <PORT>`.
 
 ---

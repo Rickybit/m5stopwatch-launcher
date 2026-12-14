@@ -1,10 +1,10 @@
-"""Generate the launcher icons of the ota_1 apps (200x200 LVGL images, stored as PNG).
+"""Generate the launcher icons of the ota_1 apps (200x200 PAM images).
 
 icon_avatar: two white rounded-rectangle eyes on a dark disc, the same proportions
 as the voice app's idle screen (eye 78 x 118, corner radius 34, gap 150), placed
 above the centre.
 icon_mac_pad: a trackpad outline with a pointer arrow on a dark disc.
-The pixels are rendered in RGB565 and stored losslessly as a palette PNG (see png_icon.py).
+tools/asset_baker converts them to RGB565 when the menu is built.
 Usage: uv run --with pillow python tools/make_icon.py
 """
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from png_icon import write_c
+from pam_icon import write_pam
 
 HERE = Path(__file__).resolve().parent
 IMAGES = HERE.parent / "main" / "assets" / "images"
@@ -27,12 +27,7 @@ def disc() -> tuple[Image.Image, ImageDraw.ImageDraw]:
     return im, d
 
 
-def to_rgb565(im: Image.Image) -> list[int]:
-    im = im.resize((SIZE, SIZE), Image.LANCZOS)
-    return [((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3) for r, g, b in im.get_flattened_data()]
-
-
-def eyes() -> list[int]:
+def eyes() -> Image.Image:
     im, d = disc()
     k = 0.40 * SS
     c, ey = SIZE * SS / 2, SIZE * SS * 0.40
@@ -40,10 +35,10 @@ def eyes() -> list[int]:
     for side in (-1, 1):
         ex = c + side * gap / 2
         d.rounded_rectangle((ex - w / 2, ey - h / 2, ex + w / 2, ey + h / 2), radius=r, fill=(255, 255, 255))
-    return to_rgb565(im)
+    return im
 
 
-def mac_pad() -> list[int]:
+def mac_pad() -> Image.Image:
     im, d = disc()
     s = SS
     # trackpad: a white rounded outline, slightly above the centre
@@ -52,11 +47,11 @@ def mac_pad() -> list[int]:
     x, y = 88 * s, 64 * s
     arrow = [(0, 0), (0, 40), (10, 31), (17, 46), (24, 43), (17, 28), (30, 28)]
     d.polygon([(x + ax * s, y + ay * s) for ax, ay in arrow], fill=(255, 255, 255))
-    return to_rgb565(im)
+    return im
 
 
-def write(name: str, pixels: list[int]) -> None:
-    write_c(IMAGES / f"{name}.c", name, pixels, SIZE, SIZE, "make_icon.py")
+def write(name: str, im: Image.Image) -> None:
+    write_pam(IMAGES / f"{name}.pam", im.resize((SIZE, SIZE), Image.LANCZOS))
 
 
 def main() -> None:

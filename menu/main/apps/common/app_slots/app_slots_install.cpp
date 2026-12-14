@@ -112,7 +112,7 @@ struct InstallArgs {
 };
 
 constexpr size_t _psram_piece_size = 64 * 1024;
-// PSRAM left for the rest of the menu (LVGL, Wi-Fi, TLS) while an image is held.
+// PSRAM left for the rest of the menu (screens, Wi-Fi, TLS) while an image is held.
 constexpr size_t _psram_reserve = 512 * 1024;
 
 /* The whole image in PSRAM, in 64 KB pieces: a block of several MB in one piece may not

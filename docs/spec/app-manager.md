@@ -61,11 +61,11 @@ Entry icons are built in: `avatar` (the eyes), `mac_pad`, and a tile with a down
 
 Holding both keys (yellow and blue) goes back one screen, and leaves the App Manager from Home, as in the other menu apps. Going back while the app list loads leaves it loading in the background; opening a store page again waits for it. The app list is loaded once per boot (and again with `Reload list`), so `Update to` (of a slot or of the menu) shows only after a store page or `Reload list` has loaded it. Store and Wi-Fi errors are shown on screen; tapping goes back.
 
-The App Manager needs Wi-Fi. When the watch is not connected it offers `Set up Wi-Fi`, which opens the setup access point and shows the Wi-Fi page of Settings with its QR code and password. When a network is saved it also offers `Try again`, and `Turn on Wi-Fi` (the same setting as Settings > Wi-Fi) if Wi-Fi is off. Wi-Fi is off on a new watch until one of these turns it on.
+The App Manager needs Wi-Fi. When the watch is not connected it offers `Set up Wi-Fi`, which opens the setup access point and shows its QR code and password, as Settings > Device > Setup AP does. When a network is saved it also offers `Try again`, and `Turn on Wi-Fi` (the same setting as Settings > Wi-Fi) if Wi-Fi is off. Wi-Fi is off on a new watch until one of these turns it on.
 
 ### Which store
 
-The store URL set on the watch wins: **Settings > Wi-Fi > Setup AP** opens the Wi-Fi setup page (so does turning Wi-Fi on with no network saved), where **Advanced > Custom OTA URL** sets it (NVS `wifi` / `ota_url`). Tapping **OK** on the Setup AP screen closes the AP and reconnects to saved Wi-Fi. For a LAN store with a read token, append it: `http://192.168.1.20:8770?token=<APPSTORE_TOKEN>`. Without a URL there, the store built in from `.env` (`APPSTORE_URL`, `APPSTORE_TOKEN`) is used. A URL without a scheme gets `https://`.
+The store URL set on the watch wins: **Settings > Device > Setup AP** opens the Wi-Fi setup page (so does turning Wi-Fi on with no network saved), where **Advanced > Custom OTA URL** sets it (NVS `wifi` / `ota_url`). Tapping **OK** on the Setup AP screen closes the AP and reconnects to saved Wi-Fi. For a LAN store with a read token, append it: `http://192.168.1.20:8770?token=<APPSTORE_TOKEN>`. Without a URL there, the store built in from `.env` (`APPSTORE_URL`, `APPSTORE_TOKEN`) is used. A URL without a scheme gets `https://`.
 
 | | Internet store | LAN store (an IPv4 address in 10/8, 172.16/12, 192.168/16, 127/8, 169.254/16) |
 |---|---|---|
