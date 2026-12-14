@@ -21,7 +21,7 @@ namespace view {
 
 class SettingsView {
 public:
-    enum class Action { None, SetupAp, SetTime, SetDate, Timezone, Version };
+    enum class Action { None, SetupAp, Icons, SetTime, SetDate, Timezone, Version };
 
     SettingsView();
     Action update();
@@ -36,8 +36,8 @@ public:
 private:
     enum class Page { Menu, Brightness, Volume, Button, Wifi, About, Time, YearMonth, Day, TouchTest };
     static constexpr int16_t StripRows = 16;
-    static constexpr int CommandCount  = 48;
-    static constexpr int HitCount      = 12;
+    static constexpr int CommandCount  = 56;
+    static constexpr int HitCount      = 14;
 
     void open(Page page);
     void cancelTouch();

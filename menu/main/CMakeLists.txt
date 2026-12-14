@@ -22,6 +22,7 @@ idf_component_register(
         "assets/sfx/boot_sfx.bin"
     EMBED_TXTFILES
         "hal/utils/config_ap/assets/badge_config_ap.html"
+        "apps/app_setup/icons/icon_editor.html"
 )
 
 idf_build_get_property(asset_python PYTHON)

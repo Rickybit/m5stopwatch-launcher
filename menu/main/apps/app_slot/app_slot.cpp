@@ -1,4 +1,5 @@
 #include "app_slot.h"
+#include <apps/common/app_icons/app_icons.h>
 #include <icon_app_slot.h>
 #include <icon_avatar.h>
 #include <icon_mac_pad.h>
@@ -36,6 +37,7 @@ AppSlotEntry::AppSlotEntry(const app_slots::Slot& slot, int entryIndex)
     : _slot_index(slot.index), _entry_index(entryIndex)
 {
     _entries.push_back(this);
+    setAppInfo().userData = &_icon_key;
     apply(&slot);
 }
 
@@ -55,11 +57,13 @@ void AppSlotEntry::apply(const app_slots::Slot* slot)
         setAppInfo().name = entry.name;
         setAppInfo().icon = const_cast<void*>(iconFor(entry.icon));
         _mode             = entry.mode;
+        _icon_key         = app_icons::slotKey(*slot, entry);
     } else {
         // The launcher leaves out entries without a name.
         setAppInfo().name.clear();
         setAppInfo().icon = nullptr;
         _mode             = 0;
+        _icon_key.clear();
     }
 }
 

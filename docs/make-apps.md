@@ -55,7 +55,7 @@ Arduino's `Update` and `ArduinoOTA`, and ESP-IDF's `esp_ota_get_next_update_part
 NVS (64 KiB) is shared by the launcher and every app. If an app fills it, the launcher can no longer save Wi-Fi settings or slot records.
 
 - Use a namespace of your own, at most 15 characters long.
-- Keep data that keeps growing, such as logs and histories, in files on `storage`.
+- Keep data that keeps growing, such as logs and histories, in files on `storage`. Use a folder of your own, and leave `icons` and `badge` alone: they hold the launcher's icons and badge images.
 
 ### Optional: several launcher entries
 

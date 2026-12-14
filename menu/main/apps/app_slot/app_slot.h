@@ -10,6 +10,7 @@
 #pragma once
 #include <apps/common/app_slots/app_slots.h>
 #include <mooncake.h>
+#include <string>
 #include <vector>
 
 class AppSlotEntry : public mooncake::AppAbility {
@@ -36,6 +37,7 @@ private:
     int _slot_index;
     int _entry_index;
     uint8_t _mode = 0;
+    std::string _icon_key;  // app_icons::keyOf() finds it through userData
     static std::vector<AppSlotEntry*> _entries;
 
     /* Shows the entry's launch entry of `slot`, or hides it (nullptr: no such slot). */

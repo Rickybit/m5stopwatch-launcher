@@ -13,6 +13,7 @@ Not an official M5Stack project.
 - Install, update and delete your own firmware from the watch's screen over Wi-Fi, once it is published to a store. No need to plug the watch in over USB after every build.
 - Keep up to three apps and switch between them. Next to the launcher there is one 4 MiB slot and two 2 MiB slots. Installed apps appear in the launcher's list; choosing one restarts the watch into that app.
 - Run your own store. The store needs only Python and git. It runs on a server on your home LAN or on Cloudflare Pages (free), and the watch's settings choose which one to use.
+- Use any picture from your phone as an app's icon in the launcher.
 - Get back when something goes wrong.
   - If a download or a check fails, the app already in the slot stays.
   - Hold button A (yellow) for 3 seconds while powering on to get back to the launcher from any app.

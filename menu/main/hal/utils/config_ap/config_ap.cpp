@@ -113,6 +113,9 @@ public:
         : _on_log(onLog), _callbacks(callbacks)
     {
     }
+    explicit Session(const Site& site) : _site(&site)
+    {
+    }
 
     bool run()
     {
@@ -142,7 +145,13 @@ public:
                     std::string(_ap_url));
         }
 
-        xEventGroupWaitBits(_event_group, _exit_requested_bit, pdTRUE, pdFALSE, portMAX_DELAY);
+        if (_site != nullptr) {
+            _site->onAccessPoint(_ssid);
+            while ((xEventGroupGetBits(_event_group) & _exit_requested_bit) == 0 && _site->onWait()) {
+            }
+        } else {
+            xEventGroupWaitBits(_event_group, _exit_requested_bit, pdTRUE, pdFALSE, portMAX_DELAY);
+        }
 
         stop();
 
@@ -234,6 +243,9 @@ private:
         config.recv_wait_timeout = 15;
         config.send_wait_timeout = 15;
         config.uri_match_fn      = httpd_uri_match_wildcard;
+        if (_site != nullptr) {
+            config.stack_size = 6144;
+        }
 
         esp_err_t ret = httpd_start(&_server, &config);
         if (ret != ESP_OK) {
@@ -291,21 +303,15 @@ private:
             .user_ctx = this,
         };
 
+        std::vector<httpd_uri_t> routes{state, image, active, remove, upload};
+        if (_site != nullptr) {
+            routes = _site->routes;
+        }
         ret = httpd_register_uri_handler(_server, &index);
-        if (ret == ESP_OK) {
-            ret = httpd_register_uri_handler(_server, &state);
-        }
-        if (ret == ESP_OK) {
-            ret = httpd_register_uri_handler(_server, &image);
-        }
-        if (ret == ESP_OK) {
-            ret = httpd_register_uri_handler(_server, &active);
-        }
-        if (ret == ESP_OK) {
-            ret = httpd_register_uri_handler(_server, &remove);
-        }
-        if (ret == ESP_OK) {
-            ret = httpd_register_uri_handler(_server, &upload);
+        for (const auto& route : routes) {
+            if (ret == ESP_OK) {
+                ret = httpd_register_uri_handler(_server, &route);
+            }
         }
         if (ret == ESP_OK) {
             ret = httpd_register_uri_handler(_server, &close);
@@ -413,7 +419,12 @@ private:
 
     static esp_err_t handle_index(httpd_req_t* req)
     {
+        auto* self = self_from_request(req);
         httpd_resp_set_type(req, "text/html; charset=utf-8");
+        if (self->_site != nullptr) {
+            httpd_resp_send(req, self->_site->html.data(), self->_site->html.size());
+            return ESP_OK;
+        }
         httpd_resp_send(req, badge_config_ap_html_start, badge_config_ap_html_end - badge_config_ap_html_start);
         return ESP_OK;
     }
@@ -574,6 +585,7 @@ private:
     EventGroupHandle_t _event_group = nullptr;
     std::function<void(std::string_view)> _on_log;
     Callbacks _callbacks;
+    const Site* _site = nullptr;  // nullptr: the badge editor
     std::string _ssid;
     std::unique_ptr<DnsServer> _dns_server;
     esp_netif_t* _ap_netif = nullptr;
@@ -584,6 +596,11 @@ private:
 bool run(const std::function<void(std::string_view)>& onLog, const Callbacks& callbacks)
 {
     return Session(onLog, callbacks).run();
+}
+
+bool run(const Site& site)
+{
+    return Session(site).run();
 }
 
 }  // namespace badge::config_ap

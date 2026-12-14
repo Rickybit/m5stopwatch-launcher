@@ -75,6 +75,18 @@ Choose a slot under **Apps > App slots** to see these items:
 - If the app has a way back to the launcher, use it. How it works depends on the app.
 - From an app without one, or one that has stopped responding, hold button A for 3 seconds while powering on or resetting the watch. Only the record of what to start is erased, and the launcher starts. Your apps and settings stay.
 
+## Change the icons
+
+Any app in the launcher can have a picture from your phone as its icon: the apps you installed, and the ones that come with the launcher.
+
+1. Open **Settings > Launcher > Icons** on the watch. The watch opens an access point and shows a QR code, a password and `192.168.4.1`.
+2. Scan the QR code with your phone's camera to join it, and open `192.168.4.1` in a browser.
+3. Choose an app, then a picture. Drag the picture to place it and pinch to zoom. **Shape** is a circle, a rounded square or a square.
+4. **Save icon** stores it on the watch. **Back to the original icon** undoes the change.
+5. When you are finished, tap **Done** on the phone or the watch. The watch connects to your Wi-Fi again.
+
+Icons stay when you update the app or the launcher. Deleting an app under **Apps**, or replacing it with another one, deletes its icon too.
+
 ## Update the launcher
 
 When a new launcher is released, `Update to <version>` appears under **Menu** on the **Apps** home screen once the store's list has been loaded. Choosing it shows how to write it with M5Burner.

@@ -1,5 +1,6 @@
 #include "app_manager.h"
 #include <apps/app_slot/app_slot.h>
+#include <apps/common/app_icons/app_icons.h>
 #include <hal/hal.h>
 #include <icon_app_manager.h>
 #include <mooncake_log.h>
@@ -48,6 +49,7 @@ void AppManager::onOpen()
     mclog::tagInfo(_tag, "on open");
     _keys = std::make_unique<input::KeyManager>();
     app_slots::clearJob();
+    app_icons::release();  // an install takes up to 4 MB of PSRAM; the launcher loads them again
     show_home();
 }
 
@@ -363,6 +365,7 @@ void AppManager::confirm_delete(int index)
                      return;
                  }
                  AppSlotEntry::refreshAll();
+                 app_icons::removeUnused();
                  show_home();
              }),
         item("Cancel", [this, index]() { show_slot(index); }),
@@ -531,6 +534,9 @@ void AppManager::finish_job()
     }
     app_slots::Slot slot;
     app_slots::get(index, slot);
+    if (slot.hasMeta) {  // without its record (NVS is full) the new app would not be recognized
+        app_icons::removeUnused();
+    }
     std::vector<MenuItem> items;
     for (const auto& entry : slot.launchEntries()) {
         uint8_t mode = entry.mode;

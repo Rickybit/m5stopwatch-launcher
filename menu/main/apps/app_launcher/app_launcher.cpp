@@ -5,6 +5,7 @@
  */
 #include "app_launcher.h"
 
+#include <apps/common/app_icons/app_icons.h>
 #include <hal/hal.h>
 #include <mooncake_log.h>
 #include <utility>
@@ -48,6 +49,11 @@ void AppLauncher::onLauncherRunning()
         // App slot entries have no name while their slot is empty: leave them out.
         auto props = getAppProps();
         std::erase_if(props, [](const auto& app) { return app.info.name.empty(); });
+        for (auto& app : props) {
+            if (const auto* icon = app_icons::find(app_icons::keyOf(app.info))) {
+                app.info.icon = const_cast<mcui::render::SurfaceView*>(icon);
+            }
+        }
         _view          = std::make_unique<view::LauncherView>(std::move(props), _last_app_id, _is_first_open);
         _is_first_open = false;
     }

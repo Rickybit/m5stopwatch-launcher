@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <esp_http_server.h>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -48,5 +49,16 @@ struct Callbacks {
 };
 
 bool run(const std::function<void(std::string_view)>& onLog, const Callbacks& callbacks);
+
+/* Another page on the same access point in place of the badge editor. A POST to /close ends it,
+ * as on the badge page. */
+struct Site {
+    std::string_view html;             // answers "/"
+    std::vector<httpd_uri_t> routes;   // the page's own; their handlers run in the server's task
+    std::function<void(const std::string& ssid)> onAccessPoint;  // the access point is up
+    std::function<bool()> onWait;      // called over and over until it returns false
+};
+
+bool run(const Site& site);
 
 }  // namespace badge::config_ap

@@ -104,6 +104,9 @@ struct DateYmd {
 namespace mcui::render {
 class IDisplayBackend;
 }
+namespace badge::config_ap {
+struct Site;
+}
 
 class Hal {
 public:
@@ -231,6 +234,9 @@ public:
     // onQrCode gets the text of a QR code that joins the access point
     void startBadgeEditModeViaAp(std::function<void(std::string_view)> onLog,
                                  std::function<void(std::string_view)> onQrCode);
+    // Runs another page for a phone on the badge editor's access point. Blocks until it is closed;
+    // false when the access point could not be opened.
+    bool runPhonePage(const badge::config_ap::Site& site);
 
     /* ---------------------------------- Guide --------------------------------- */
     bool shouldShowGuide();

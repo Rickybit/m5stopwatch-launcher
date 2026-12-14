@@ -48,6 +48,21 @@ An app has one launch entry (its name, mode 0) unless it was published with `--e
 
 Entry icons are built in: `avatar` (the eyes), `mac_pad`, and a tile with a down arrow for anything else.
 
+### Changing icons
+
+**Settings > Launcher > Icons** opens a page on the same access point as the badge editor (WPA2, joined with a QR code). The phone's browser crops and converts the picture; the watch stores what it receives on `storage`. The launcher shows a stored icon in place of the original.
+
+| | |
+|---|---|
+| File | `/spiflash/icons/<key>.565`: 200 x 200 pixels of RGB565, high byte first, and nothing else (80,000 bytes) |
+| Key of an app from the store | `app-<id>-<mode>`. It does not name the slot, so the icon stays through updates and in another slot |
+| Key of a slot without a record | `usb-<name shown>`. When loading the app list fills in the record, the key becomes `app-…` and the original icon is back |
+| Key of the menu's own apps | `sys-<name>` |
+
+- A file that is missing or is not 80,000 bytes long leaves the original icon. `storage` is shared by every app, and the menu keeps working when one of them deletes these files.
+- After a delete and after an install, the App Manager removes the icons of apps that are in no slot any more.
+- Loaded icons take 80 KB of PSRAM each. Opening the App Manager frees them; the launcher loads them again.
+
 ## App Manager screens
 
 | Screen | Contents |

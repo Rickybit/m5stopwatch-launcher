@@ -460,6 +460,7 @@ SettingsView::Action SettingsView::drawMenu(PageBuilder& page)
     };
     const std::array menu{
         MenuGroup{"Device", {"Brightness", "Volume", "Button", "Wi-Fi", "Setup AP"}},
+        MenuGroup{"Launcher", {"Icons"}},
         MenuGroup{"Time & Date", {"Set Time", "Set Date", "Timezone"}},
         MenuGroup{"Firmware", {_version.c_str(), nullptr, nullptr}},
         MenuGroup{"Diagnostics", {GetHAL().supportsMultiTouch() ? "Touch Test" : nullptr, nullptr, nullptr}}};
@@ -508,14 +509,16 @@ SettingsView::Action SettingsView::drawMenu(PageBuilder& page)
         case 4:
             return Action::SetupAp;
         case 5:
-            return Action::SetTime;
+            return Action::Icons;
         case 6:
-            return Action::SetDate;
+            return Action::SetTime;
         case 7:
-            return Action::Timezone;
+            return Action::SetDate;
         case 8:
-            return Action::Version;
+            return Action::Timezone;
         case 9:
+            return Action::Version;
+        case 10:
             open(Page::TouchTest);
             break;
         default:

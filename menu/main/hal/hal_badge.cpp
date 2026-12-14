@@ -430,3 +430,11 @@ void Hal::startBadgeEditModeViaAp(std::function<void(std::string_view)> onLog,
                                  });
     wifi_exit_badge_ap();
 }
+
+bool Hal::runPhonePage(const badge::config_ap::Site& site)
+{
+    wifi_enter_badge_ap();
+    const bool opened = badge::config_ap::run(site);
+    wifi_exit_badge_ap();
+    return opened;
+}

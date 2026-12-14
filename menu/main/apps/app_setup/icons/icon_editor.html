@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>StopWatch icons</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #eef4ff;
+      --text: #172033;
+      --muted: #5d6b85;
+      --line: #d7e1f4;
+      --primary: #176ff2;
+      --danger: #cb2d3e;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0 auto;
+      max-width: 560px;
+      padding: 16px 16px 32px;
+      font-family: "Helvetica Neue", "Noto Sans", sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+
+    h1 { margin: 4px 0 16px; font-size: 26px; text-align: center; }
+
+    .panel {
+      margin-bottom: 14px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #fff;
+    }
+
+    #apps {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    }
+
+    .app {
+      padding: 8px;
+      border: 2px solid transparent;
+      border-radius: 14px;
+      background: #000;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .app canvas { display: block; width: 100%; aspect-ratio: 1; margin-bottom: 6px; }
+    .app[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(23, 111, 242, 0.25); }
+    .app.custom::after { content: " •"; color: #4ad78c; }
+
+    #preview {
+      display: block;
+      width: min(100%, 300px);
+      margin: 0 auto 14px;
+      border-radius: 14px;
+      background: #000;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    h2 { margin: 0 0 12px; font-size: 18px; text-align: center; }
+
+    .row { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; font-size: 14px; color: var(--muted); }
+    .row > span { flex: 0 0 84px; }
+    .row input[type="range"], .row select { flex: 1; min-width: 0; }
+    .row select { padding: 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; background: #fff; }
+    .row input[type="color"] { width: 56px; height: 40px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+
+    input[type="file"] { width: 100%; padding: 12px; margin-bottom: 14px; border: 1px dashed #98b3ea; border-radius: 12px; }
+
+    button.action {
+      width: 100%;
+      margin-top: 8px;
+      padding: 14px;
+      border: 0;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+      background: var(--primary);
+    }
+
+    button.action.plain { color: var(--text); background: #e9eef8; }
+    button.action.dark { background: var(--text); }
+    button:disabled { opacity: 0.5; }
+
+    #status { min-height: 22px; margin: 12px 0; font-size: 14px; text-align: center; color: var(--muted); }
+    #status.error { color: var(--danger); }
+  </style>
+</head>
+<body>
+  <h1>Launcher icons</h1>
+
+  <section class="panel">
+    <div id="apps"></div>
+  </section>
+
+  <section class="panel" id="editor" hidden>
+    <h2 id="title"></h2>
+    <canvas id="preview" width="400" height="400"></canvas>
+    <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="Picture" />
+    <label class="row"><span>Zoom</span><input id="zoom" type="range" min="0" max="100" value="0" /></label>
+    <label class="row"><span>Shape</span>
+      <select id="shape">
+        <option value="circle">Circle</option>
+        <option value="rounded">Rounded square</option>
+        <option value="square">Square</option>
+      </select>
+    </label>
+    <label class="row"><span>Background</span><input id="color" type="color" value="#181818" /></label>
+    <button id="save" class="action" type="button">Save icon</button>
+    <button id="reset" class="action plain" type="button">Back to the original icon</button>
+  </section>
+
+  <div id="status" role="status"></div>
+  <button id="close" class="action dark" type="button">Done</button>
+
+  <script>
+    const SIZE = 200;           // of an icon on the watch
+    const BYTES = SIZE * SIZE * 2;  // RGB565, high byte first
+    const MIN_SCALE = 0.35, MAX_SCALE = 5;  // of the size that just fills the icon
+
+    const $ = (id) => document.getElementById(id);
+    const preview = $('preview');
+    const tiles = new Map();    // key -> {app, button, canvas}
+    let selected = null;
+    let busy = false;
+    let picture = null;         // canvas with the chosen picture
+    let view = { x: 0, y: 0, scale: 1 };  // the picture's centre from the icon's, in icon pixels
+
+    /* ---------------------------------------------------------- Pixels ---- */
+    function encode(rgba) {
+      const out = new Uint8Array(BYTES);
+      for (let i = 0, o = 0; o < BYTES; i += 4, o += 2) {
+        const value = ((rgba[i] >> 3) << 11) | ((rgba[i + 1] >> 2) << 5) | (rgba[i + 2] >> 3);
+        out[o] = value >> 8;
+        out[o + 1] = value & 255;
+      }
+      return out;
+    }
+
+    function decode(bytes) {
+      const image = new ImageData(SIZE, SIZE);
+      for (let i = 0, o = 0; o < BYTES; i += 4, o += 2) {
+        const value = (bytes[o] << 8) | bytes[o + 1];
+        image.data[i] = Math.round((value >> 11) * 255 / 31);
+        image.data[i + 1] = Math.round(((value >> 5) & 63) * 255 / 63);
+        image.data[i + 2] = Math.round((value & 31) * 255 / 31);
+        image.data[i + 3] = 255;
+      }
+      return image;
+    }
+
+    function newCanvas(width, height) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      return canvas;
+    }
+
+    /* Halved step by step: browsers drop pixels when they shrink a photo to an icon in one go. */
+    function shrink(image, width, height, limit) {
+      let source = image;
+      while (Math.min(width, height) / 2 >= limit) {
+        const next = newCanvas(Math.round(width / 2), Math.round(height / 2));
+        next.getContext('2d').drawImage(source, 0, 0, next.width, next.height);
+        source = next;
+        width = next.width;
+        height = next.height;
+      }
+      const out = newCanvas(width, height);
+      out.getContext('2d').drawImage(source, 0, 0, width, height);
+      return out;
+    }
+
+    /* The icon as the watch will show it, drawn `size` pixels wide. */
+    function paint(canvas, source) {
+      const size = canvas.width;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.fillStyle = '#000';
+      context.fillRect(0, 0, size, size);
+      context.save();
+      context.scale(size / SIZE, size / SIZE);
+      context.beginPath();
+      const shape = $('shape').value;
+      if (shape === 'circle') {
+        context.arc(SIZE / 2, SIZE / 2, SIZE / 2, 0, 2 * Math.PI);
+      } else {
+        const r = shape === 'rounded' ? 44 : 0;
+        context.moveTo(r, 0);
+        context.arcTo(SIZE, 0, SIZE, SIZE, r);
+        context.arcTo(SIZE, SIZE, 0, SIZE, r);
+        context.arcTo(0, SIZE, 0, 0, r);
+        context.arcTo(0, 0, SIZE, 0, r);
+        context.closePath();
+      }
+      context.clip();
+      context.fillStyle = $('color').value;
+      context.fillRect(0, 0, SIZE, SIZE);
+      const fill = SIZE / Math.min(source.width, source.height) * view.scale;
+      const width = source.width * fill, height = source.height * fill;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(source, SIZE / 2 + view.x - width / 2, SIZE / 2 + view.y - height / 2, width, height);
+      context.restore();
+    }
+
+    /* ------------------------------------------------------------ Page ---- */
+    function setStatus(text, error = false) {
+      $('status').textContent = text;
+      $('status').className = error ? 'error' : '';
+    }
+
+    function refresh() {
+      for (const [key, { app, button }] of tiles) {
+        button.setAttribute('aria-pressed', String(key === selected));
+        button.classList.toggle('custom', app.custom);
+      }
+      const tile = tiles.get(selected);
+      $('editor').hidden = !tile;
+      $('save').disabled = busy || !picture;
+      $('reset').disabled = busy || !tile || !tile.app.custom;
+      $('file').disabled = $('close').disabled = busy;
+      for (const id of ['zoom', 'shape', 'color']) $(id).disabled = !picture;
+      if (!tile) return;
+      $('title').textContent = tile.app.name;
+      if (picture) {
+        paint(preview, picture);
+      } else {
+        const context = preview.getContext('2d', { willReadFrequently: true });
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(tile.canvas, 0, 0, preview.width, preview.height);
+      }
+    }
+
+    function dropPicture() {
+      picture = null;
+      $('file').value = '';
+    }
+
+    function setView(x, y, scale) {
+      scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+      if (picture) {
+        // Keep some of the picture in the icon.
+        const fill = SIZE / Math.min(picture.width, picture.height) * scale;
+        const limitX = (picture.width * fill + SIZE) / 2 - 20, limitY = (picture.height * fill + SIZE) / 2 - 20;
+        x = Math.min(limitX, Math.max(-limitX, x));
+        y = Math.min(limitY, Math.max(-limitY, y));
+      }
+      view = { x, y, scale };
+      $('zoom').value = 100 * Math.log(scale / MIN_SCALE) / Math.log(MAX_SCALE / MIN_SCALE);
+      if (picture) refresh();
+    }
+
+    async function request(url, options) {
+      const response = await fetch(url, options);
+      if (!response.ok) throw new Error(await response.text() || 'The watch refused.');
+      return response;
+    }
+
+    async function loadIcon(tile) {
+      const response = await request(`/icon?key=${tile.app.key}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length !== BYTES) throw new Error('The icon did not arrive whole.');
+      tile.canvas.getContext('2d', { willReadFrequently: true }).putImageData(decode(bytes), 0, 0);
+    }
+
+    /* One change at a time; the buttons wait for it. */
+    async function work(before, action, after) {
+      if (busy) return;
+      busy = true;
+      refresh();
+      setStatus(before);
+      try {
+        await action();
+        setStatus(after);
+      } catch (error) {
+        setStatus(error instanceof TypeError ? 'No answer. Is the phone still on the watch’s Wi-Fi?' : error.message, true);
+      }
+      busy = false;
+      refresh();
+    }
+
+    function choosePicture(file) {
+      return new Promise((resolve, reject) => {
+        const image = new Image();
+        const url = URL.createObjectURL(file);
+        image.onload = () => {
+          URL.revokeObjectURL(url);
+          if (!image.naturalWidth || !image.naturalHeight) return reject(new Error('This picture has no size.'));
+          resolve(shrink(image, image.naturalWidth, image.naturalHeight, 3 * SIZE));
+        };
+        image.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('This browser cannot open that picture. Try a JPEG or PNG.'));
+        };
+        image.src = url;
+      });
+    }
+
+    $('file').addEventListener('change', async () => {
+      const file = $('file').files[0];
+      if (!file) return;
+      try {
+        picture = await choosePicture(file);
+        setStatus('Drag the picture to place it, pinch to zoom.');
+        setView(0, 0, 1);
+      } catch (error) {
+        dropPicture();
+        setStatus(error.message, true);
+        refresh();
+      }
+    });
+
+    $('zoom').addEventListener('input', () => {
+      const scale = MIN_SCALE * Math.pow(MAX_SCALE / MIN_SCALE, $('zoom').value / 100);
+      setView(view.x * scale / view.scale, view.y * scale / view.scale, scale);
+    });
+    $('shape').addEventListener('change', refresh);
+    $('color').addEventListener('input', refresh);
+
+    $('save').addEventListener('click', () => {
+      const tile = tiles.get(selected);
+      work('Saving…', async () => {
+        const icon = newCanvas(SIZE, SIZE);
+        paint(icon, picture);
+        const pixels = icon.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, SIZE, SIZE);
+        await request(`/icon?key=${tile.app.key}`, { method: 'POST', body: encode(pixels.data) });
+        tile.app.custom = true;
+        dropPicture();
+        await loadIcon(tile);
+      }, `Saved. ${tile.app.name} has its new icon.`);
+    });
+
+    $('reset').addEventListener('click', () => {
+      const tile = tiles.get(selected);
+      work('Restoring…', async () => {
+        await request(`/icon?key=${tile.app.key}`, { method: 'DELETE' });
+        tile.app.custom = false;
+        dropPicture();
+        await loadIcon(tile);
+      }, `${tile.app.name} has its original icon again.`);
+    });
+
+    $('close').addEventListener('click', async () => {
+      busy = true;
+      refresh();
+      try {
+        await fetch('/close', { method: 'POST' });
+      } catch (error) {
+        // The watch may close the access point before its answer is here.
+      }
+      setStatus('Done. You can close this page.');
+    });
+
+    /* One finger moves the picture, two also zoom it. */
+    const fingers = new Map();
+    const middle = () => {
+      const all = [...fingers.values()];
+      const x = all.reduce((sum, p) => sum + p.x, 0) / all.length;
+      const y = all.reduce((sum, p) => sum + p.y, 0) / all.length;
+      return { x, y, spread: all.length > 1 ? Math.hypot(all[0].x - all[1].x, all[0].y - all[1].y) : 0 };
+    };
+    const position = (event) => {
+      const box = preview.getBoundingClientRect();
+      return { x: (event.clientX - box.left) / box.width * SIZE - SIZE / 2,
+               y: (event.clientY - box.top) / box.height * SIZE - SIZE / 2 };
+    };
+    preview.addEventListener('pointerdown', (event) => {
+      if (!picture || fingers.size === 2) return;
+      fingers.set(event.pointerId, position(event));
+      preview.setPointerCapture(event.pointerId);
+    });
+    preview.addEventListener('pointermove', (event) => {
+      if (!picture || !fingers.has(event.pointerId)) return;
+      const from = middle();
+      fingers.set(event.pointerId, position(event));
+      const to = middle();
+      const wanted = from.spread > 0 ? view.scale * to.spread / from.spread : view.scale;
+      const zoom = Math.min(MAX_SCALE, Math.max(MIN_SCALE, wanted)) / view.scale;
+      setView(to.x + (view.x - from.x) * zoom, to.y + (view.y - from.y) * zoom, view.scale * zoom);
+    });
+    for (const type of ['pointerup', 'pointercancel']) {
+      preview.addEventListener(type, (event) => fingers.delete(event.pointerId));
+    }
+
+    work('Loading icons…', async () => {
+      const { apps } = await (await request('/icons')).json();
+      for (const app of apps) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'app';
+        const canvas = newCanvas(SIZE, SIZE);
+        button.append(canvas, app.name);
+        button.addEventListener('click', () => {
+          if (busy) return;
+          if (selected !== app.key) dropPicture();
+          selected = app.key;
+          setStatus('');
+          refresh();
+          $('editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        $('apps').append(button);
+        tiles.set(app.key, { app, button, canvas });
+      }
+      refresh();
+      for (const tile of tiles.values()) await loadIcon(tile);
+    }, 'Tap an app to change its icon.');
+  </script>
+</body>
+</html>

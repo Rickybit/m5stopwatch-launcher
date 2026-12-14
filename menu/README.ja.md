@@ -13,6 +13,7 @@
 - App Manager は公開ストアへ HTTPS（`CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS`、フル証明書バンドル。カタログ署名検証込みで約 76 KB）で接続し、カタログの ECDSA 署名を検証するとともに、そのストアから以前読んだものより古い署名付きカタログを拒否します（NVS `appslots` / `cat…`）。ストア URL は時計の Wi-Fi 設定ページ（Advanced > Custom OTA URL、NVS `wifi` / `ota_url`）から変更できます。
 - 署名付きカタログで、`store_keys.pem` で署名鍵より前にある鍵を無効にできます（NVS `appslots` / `rk…`）。以後、App Manager はその鍵で署名されたカタログを拒否します。カタログが新しいメニューを告知していれば、ホームに「Menu」>「Update to <バージョン>」を出し、M5Burner での更新方法を表示します（メニュー自体は引き続き Wi-Fi では更新しません）。
 - このリポジトリで追加した画面（App Manager、Setup AP、Timezone、バッジの QR コード）は MooncakeUI で描画します。`main/apps/common/pages/` と `main/apps/app_setup/timezone/` にあります。
+- ランチャーのアイコンを変える「Settings > Launcher > Icons」（`main/apps/app_setup/icons/`）と、その保存と読み込み（`main/apps/common/app_icons/`）を追加しました。スマートフォン用のページは、バッジ編集のアクセスポイント（`main/hal/utils/config_ap/`）に別のページを載せて表示します。
 - アイコン `main/assets/images/icon_app_manager.pam` と `icon_app_slot.pam` を生成する `tools/make_app_icons.py` を追加しました。
 - 内蔵の起動項目アイコン `main/assets/images/icon_avatar.pam` と `icon_mac_pad.pam` を生成する `tools/make_icon.py` を追加しました。起動項目のアイコン指定が `avatar` と `mac_pad` のときに表示します。
 - どちらのツールも `tools/pam_icon.py` を通じて PAM 形式で保存します。4 つのアイコンは `tools/asset_baker/assets.cmake` に登録してあり、ビルド時に画面用の形式へ変換されます。

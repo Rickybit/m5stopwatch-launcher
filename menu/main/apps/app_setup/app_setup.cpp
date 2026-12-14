@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "app_setup.h"
+#include "icons/icon_editor.h"
 #include <hal/hal.h>
 #include <icon_setup.h>
 #include <mooncake_log.h>
@@ -51,6 +52,9 @@ void AppSetup::onRunning()
     } else if (action == Action::SetupAp) {
         GetHAL().startWifiConfigAp();
         _setup_ap = std::make_unique<view::SetupApPage>();
+    } else if (action == Action::Icons) {
+        icon_editor::run();
+        GetHAL().invalidateMooncakeFrame();
     } else if (action != Action::None) {
         _view->openDateTime(action);
     }
