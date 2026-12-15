@@ -59,7 +59,7 @@ Not an official M5Stack project.
 ## Current limits
 
 - An app can be up to 4 MiB. An app over 2 MiB fits only in `ota_1`.
-- App names are ASCII only. The icon is one of three built-in icons.
+- App names are ASCII only. An app cannot bring its own icon: the store picks one of three built-in icons. On the watch you can replace any icon with a picture from your phone.
 - The launcher cannot update itself over Wi-Fi. Update it with M5Burner or over USB.
 - More limits: [Limits](docs/spec/app-manager.md#limits) in the reference.
 
